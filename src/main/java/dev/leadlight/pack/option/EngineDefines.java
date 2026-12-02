@@ -110,17 +110,28 @@ public final class EngineDefines {
 	 * @param bufferBlending  whether the device lets two attachments of one pass blend differently.
 	 *                        A device answer and not an engine one, which is why it travels with
 	 *                        the vendor and the renderer rather than being read here
+	 * @param inlineGlint     whether the game draws enchantment glints inline inside entity and
+	 *                        item shaders (Minecraft 26.3+), which poses {@code IRIS_INLINE_GLINT}
 	 */
 	public record Environment(int mcVersion, Os os, String vendorName, String rendererName,
 			int mipmapLevel, boolean distantHorizons, Map<String, Integer> biomes,
-			List<String> biomeCategories, TextureFormat textureFormat, boolean bufferBlending) {
+			List<String> biomeCategories, TextureFormat textureFormat, boolean bufferBlending,
+			boolean inlineGlint) {
 
 		/** What a caller with no resource pack to ask hands over: {@link #of}, and the harness. */
 		public Environment(int mcVersion, Os os, String vendorName, String rendererName,
 				int mipmapLevel, boolean distantHorizons, Map<String, Integer> biomes,
 				List<String> biomeCategories) {
 			this(mcVersion, os, vendorName, rendererName, mipmapLevel, distantHorizons, biomes,
-					biomeCategories, null, false);
+					biomeCategories, null, false, false);
+		}
+
+		/** Backwards-compatible constructor without {@code inlineGlint}. */
+		public Environment(int mcVersion, Os os, String vendorName, String rendererName,
+				int mipmapLevel, boolean distantHorizons, Map<String, Integer> biomes,
+				List<String> biomeCategories, TextureFormat textureFormat, boolean bufferBlending) {
+			this(mcVersion, os, vendorName, rendererName, mipmapLevel, distantHorizons, biomes,
+					biomeCategories, textureFormat, bufferBlending, false);
 		}
 
 		public static Environment of(int mcVersion) {
@@ -246,6 +257,13 @@ public final class EngineDefines {
 		// withhold the symbol from are not the same set.
 		if (environment.bufferBlending()) {
 			defines.put("IRIS_FEATURE_PER_BUFFER_BLENDING", "");
+		}
+
+		// Minecraft 26.3 renders most enchantment glints inline inside the entity and item
+		// pipelines rather than as a second pass over RenderPipelines.GLINT. Posed only where the
+		// game uses those combined pipelines so 26.2 packs keep their separate glint pass untouched.
+		if (environment.inlineGlint()) {
+			defines.put("IRIS_INLINE_GLINT", "");
 		}
 
 		// The rest of IRIS_FEATURE_ stays unposted until each capability is served, and every name

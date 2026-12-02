@@ -33,6 +33,7 @@ import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 
 import org.joml.Matrix4fc;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -219,6 +220,9 @@ public final class EntityDraw extends FamilyDraw {
 	/** What the game binds its own entity image under, and what a pack reads as {@code gtexture}. */
 	private static final String TEXTURE = "Sampler0";
 
+	/** What Minecraft 26.3 binds the glint texture under on its six combined glint pipelines. */
+	private static final String GLINT_TEXTURE = "GlintSampler";
+
 	/**
 	 * One piece of the game's entity geometry: which pipeline it is drawn with, which program of the
 	 * pack answers for it, and what it discards at.
@@ -308,6 +312,16 @@ public final class EntityDraw extends FamilyDraw {
 		@SuppressWarnings("ReferenceEquality")
 		boolean glint() {
 			return this.pipeline == RenderPipelines.GLINT;
+		}
+
+		/** Whether this piece uses one of Minecraft 26.3's six combined inline-glint pipelines. */
+		boolean inlineGlint() {
+			return GamePipelines.inlineGlint(this.pipeline);
+		}
+
+		/** Whether this piece binds {@code ENTITY_GLINT_SPECIAL} ({@code UV3} sheeted decal UV). */
+		boolean specialGlint() {
+			return GamePipelines.specialGlint(this.pipeline);
 		}
 
 		/**
@@ -400,6 +414,11 @@ public final class EntityDraw extends FamilyDraw {
 				return EntityMesh.movingBlockFormat();
 			}
 
+			if (specialGlint()) {
+				return Objects.requireNonNull(EntityMesh.glintSpecialFormat(),
+						"ENTITY_GLINT_SPECIAL pipeline without an extended format");
+			}
+
 			return crumbling() ? DefaultVertexFormat.BLOCK : EntityMesh.format();
 		}
 
@@ -449,6 +468,14 @@ public final class EntityDraw extends FamilyDraw {
 
 			if (text()) {
 				return VertexInputs.GLYPH;
+			}
+
+			if (specialGlint()) {
+				return VertexInputs.ENTITY_GLINT_SPECIAL;
+			}
+
+			if (inlineGlint()) {
+				return VertexInputs.ENTITY_GLINT;
 			}
 
 			return this.fullbright ? VertexInputs.ENTITY_FULLBRIGHT : VertexInputs.ENTITY;
@@ -829,7 +856,13 @@ public final class EntityDraw extends FamilyDraw {
 			RenderPipelines.ENTITY_CUTOUT_Z_OFFSET,
 			RenderPipelines.ENERGY_SWIRL,
 			GamePipelines.textBackground(),
-			GamePipelines.textBackgroundSeeThrough())
+			GamePipelines.textBackgroundSeeThrough(),
+			GamePipelines.armorCutoutNoCullGlint(),
+			GamePipelines.entitySolidGlint(),
+			GamePipelines.itemCutoutGlint(),
+			GamePipelines.itemCutoutGlintSpecial(),
+			GamePipelines.itemTranslucentGlint(),
+			GamePipelines.itemTranslucentGlintSpecial())
 			.filter(Objects::nonNull)
 			.collect(Collectors.toUnmodifiableSet());
 
@@ -919,6 +952,11 @@ public final class EntityDraw extends FamilyDraw {
 		put(new Element(RenderPipelines.ARMOR_DECAL_CUTOUT_NO_CULL, "armor_decal", ENTITIES, CUTOUT));
 		put(new Element(RenderPipelines.END_CRYSTAL_BEAM, "crystal_beam", ENTITIES, CUTOUT));
 		put(new Element(RenderPipelines.ITEM_CUTOUT, "item", ENTITIES, CUTOUT));
+		// Minecraft 26.3's opaque combined inline-glint pipelines (Iris 26.3 assignGlint).
+		putIfPresent(GamePipelines.armorCutoutNoCullGlint(), "armor_glint", ENTITIES, CUTOUT);
+		putIfPresent(GamePipelines.entitySolidGlint(), "solid_glint", ENTITIES, AlphaTest.OFF);
+		putIfPresent(GamePipelines.itemCutoutGlint(), "item_glint", ENTITIES, CUTOUT);
+		putIfPresent(GamePipelines.itemCutoutGlintSpecial(), "item_glint_special", ENTITIES, CUTOUT);
 
 		// The blending run. All of them but the swirl reach Iris through getTranslucent, which is one
 		// function and not seven rows: pipeline/IrisPipelines.java:35,36,38,39,55,56,83. The swirl is
@@ -933,6 +971,11 @@ public final class EntityDraw extends FamilyDraw {
 				CUTOUT));
 		put(new Element(RenderPipelines.ITEM_TRANSLUCENT, "item_translucent", ENTITIES_TRANSLUCENT,
 				CUTOUT));
+		// Minecraft 26.3's translucent combined inline-glint pipelines.
+		putIfPresent(GamePipelines.itemTranslucentGlint(), "item_translucent_glint",
+				ENTITIES_TRANSLUCENT, CUTOUT);
+		putIfPresent(GamePipelines.itemTranslucentGlintSpecial(), "item_translucent_glint_special",
+				ENTITIES_TRANSLUCENT, CUTOUT);
 		put(new Element(RenderPipelines.BANNER_PATTERN, "banner", ENTITIES_TRANSLUCENT, CUTOUT));
 		// The dark oval a mob is given on the ground, the game's own entity_shadow render type. Named
 		// for what it is rather than after that type: this class already draws into a shadow map, and
@@ -1277,6 +1320,13 @@ public final class EntityDraw extends FamilyDraw {
 
 	private static void put(Element element) {
 		ELEMENTS.put(element.pipeline(), element);
+	}
+
+	private static void putIfPresent(@Nullable RenderPipeline pipeline, String element,
+			String program, AlphaTest alphaTest) {
+		if (pipeline != null) {
+			put(new Element(pipeline, element, program, alphaTest));
+		}
 	}
 
 	/**
@@ -2122,11 +2172,16 @@ public final class EntityDraw extends FamilyDraw {
 		// A grayscale font sheet is handed over swizzled, which is the one place this door does not
 		// bind the game's own view: the sheet holds one channel and a pack has no IS_GRAYSCALE line
 		// to make four of it. GlyphIntensity says what it costs and where Iris does the same.
-		PreparedRenderType.Texture texture = image(prepared);
+		PreparedRenderType.Texture texture = texture(prepared, TEXTURE);
 		program.texture(texture == null ? null
 				: element.intensity() ? GlyphIntensity.view(texture.textureView())
 						: texture.textureView(),
 				texture == null ? null : texture.sampler());
+
+		PreparedRenderType.Texture glint = element.inlineGlint()
+				? texture(prepared, GLINT_TEXTURE) : null;
+		program.glintTexture(glint == null ? null : glint.textureView(),
+				glint == null ? null : glint.sampler());
 
 		GraphicsApi.setPipeline(this.open, this.bound);
 		scissor(prepared.scissorState());
@@ -2382,10 +2437,10 @@ public final class EntityDraw extends FamilyDraw {
 		}
 	}
 
-	/** The image the game was going to draw this piece with, or null where it binds none. */
-	private static PreparedRenderType.Texture image(PreparedRenderType prepared) {
+	/** One texture the game prepared for this draw under {@code name}, or null where absent. */
+	private static PreparedRenderType.Texture texture(PreparedRenderType prepared, String name) {
 		for (PreparedRenderType.Texture texture : prepared.textures()) {
-			if (TEXTURE.equals(texture.name())) {
+			if (name.equals(texture.name())) {
 				return texture;
 			}
 		}

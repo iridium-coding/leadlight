@@ -117,6 +117,15 @@ public final class EntityVertex {
 			.toList();
 
 	/**
+	 * The elements of Minecraft 26.3's {@code ENTITY_GLINT_SPECIAL} mesh, in the format's own
+	 * order: the seven the game lays out (with {@code UV3} between {@code UV2} and {@code Normal})
+	 * followed by the three this engine appends after them.
+	 */
+	public static final List<String> GLINT_SPECIAL_ATTRIBUTES = Stream.concat(
+			Stream.of("Position", "Color", "UV0", "UV1", "UV2", "UV3", "Normal"), APPENDED.stream())
+			.toList();
+
+	/**
 	 * The ones of {@link VertexPrologue#SYNTHESIZED} this mesh answers for real rather than with a
 	 * constant. What is left of that set is what the log has to call a constant, and
 	 * {@code EntityProgram} is what hands this on to it.
@@ -160,9 +169,18 @@ public final class EntityVertex {
 	 */
 	public static List<String> prologue(Set<String> used, Map<String, String> synthesized,
 			boolean fullbright) {
+		return prologue(used, synthesized, fullbright, false);
+	}
+
+	/**
+	 * The same, selecting either the standard nine-element entity mesh or the ten-element
+	 * {@code ENTITY_GLINT_SPECIAL} mesh carrying {@code UV3}.
+	 */
+	public static List<String> prologue(Set<String> used, Map<String, String> synthesized,
+			boolean fullbright, boolean specialGlint) {
 		List<String> lines = new ArrayList<>();
 
-		for (String attribute : ATTRIBUTES) {
+		for (String attribute : specialGlint ? GLINT_SPECIAL_ATTRIBUTES : ATTRIBUTES) {
 			lines.add("in " + VertexPrologue.elementType(attribute) + " " + attribute + ";");
 		}
 

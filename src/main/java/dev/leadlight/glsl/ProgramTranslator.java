@@ -300,6 +300,7 @@ public final class ProgramTranslator {
 
 		for (GlslTranslator.Stage stage : prepared.values()) {
 			stage.makesOverlayColour(varyings);
+			stage.makesGlintCoord(varyings);
 		}
 
 		for (GlslTranslator.Stage stage : prepared.values()) {

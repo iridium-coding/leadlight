@@ -167,7 +167,7 @@ public final class PackDefines {
 		// specular map reduced under another would be two conventions in one picture.
 		return new EngineDefines.Environment(EngineDefines.DEFAULT_MC_VERSION, os(), vendor,
 				renderer, mipmap, DhDepth.present(), biomeIds(), categories(), PbrAtlases.format(),
-				BufferBlending.served());
+				BufferBlending.served(), GamePipelines.inlineGlint());
 	}
 
 	private static Map<String, Integer> biomeIds() {

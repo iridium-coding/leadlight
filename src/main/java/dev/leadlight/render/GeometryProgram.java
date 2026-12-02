@@ -211,6 +211,12 @@ final class GeometryProgram {
 	private static final String OVERLAY = LegacyGlsl.OVERLAY_SAMPLER;
 
 	/**
+	 * The enchantment glint texture sampled by {@code mc_sampleGlint()} on Minecraft 26.3's
+	 * combined inline-glint pipelines, bound per draw from the render type's {@code GlintSampler}.
+	 */
+	private static final String GLINT = LegacyGlsl.GLINT_SAMPLER;
+
+	/**
 	 * The pass the answers that do NOT follow the draw's image are currently standing in, and the
 	 * program that put them there.
 	 * <p>
@@ -290,6 +296,9 @@ final class GeometryProgram {
 		/** Whether this name is the albedo of whatever this pass is drawing. */
 		private final boolean albedo;
 
+		/** Whether this name is the enchantment glint texture of a combined inline-glint draw. */
+		private final boolean glint;
+
 		/** The plan's answer for the name, which never moves once the pack is read. */
 		private final SamplerPlan.Binding binding;
 
@@ -324,18 +333,19 @@ final class GeometryProgram {
 		private GpuTextureView served;
 		private boolean servedKnown;
 
-		Sampled(String name, PbrMap material, boolean albedo, SamplerPlan.Binding binding,
-				ColorTargets.PackSource source) {
+		Sampled(String name, PbrMap material, boolean albedo, boolean glint,
+				SamplerPlan.Binding binding, ColorTargets.PackSource source) {
 			this.name = name;
 			this.material = material;
 			this.albedo = albedo;
+			this.glint = glint;
 			this.binding = binding;
 			this.source = source;
 		}
 
 		/** Whether the answer follows the DRAW's own image rather than the pass's. */
 		private boolean followsTheImage() {
-			return this.material != null || this.albedo;
+			return this.material != null || this.albedo || this.glint;
 		}
 	}
 
@@ -464,6 +474,7 @@ final class GeometryProgram {
 	 */
 	private ConstantTextures constants;
 	private GpuTextureView atlas;
+	private GpuTextureView glint;
 
 	/** The matrix the game pushed for this pass, or null for the frame's camera. */
 	private Matrix4fc modelView;
@@ -477,6 +488,7 @@ final class GeometryProgram {
 	/** The colour the game modulates this pass by, or null for white. */
 	private Vector4fc passColour;
 	private GpuSampler atlasSampler;
+	private GpuSampler glintSampler;
 	private boolean announced;
 	private boolean drew;
 	private boolean broken;
@@ -701,7 +713,8 @@ final class GeometryProgram {
 		this.bound = this.samplers.stream()
 				.map(name -> {
 					SamplerPlan.Binding binding = loaded.samplers().binding(name);
-					return new Sampled(name, material(name), ATLAS.contains(name), binding,
+					return new Sampled(name, material(name), ATLAS.contains(name),
+							GLINT.equals(name), binding,
 							binding.kind() == SamplerPlan.Kind.PACK_TEXTURE
 									? targets.packSource(TextureStage.GBUFFERS, name)
 									: null);
@@ -1449,6 +1462,10 @@ final class GeometryProgram {
 	 * it, falling back on what the pass settled where it brought none.
 	 */
 	private GpuTextureView imageView(Sampled one) {
+		if (one.glint) {
+			return this.glint == null ? one.view : this.glint;
+		}
+
 		if (one.material != null) {
 			// The map that follows THIS pass's own image, which is how the block atlas, the particle
 			// atlas and every entity texture answer for themselves without this step knowing which of
@@ -1496,6 +1513,10 @@ final class GeometryProgram {
 	 * the specular map under labPBR, and {@link #passSampler} says what that costs.
 	 */
 	private GpuSampler imageSampler(Sampled one) {
+		if (one.glint) {
+			return this.glintSampler == null ? one.state : this.glintSampler;
+		}
+
 		if (this.atlasSampler == null) {
 			return one.state;
 		}
@@ -1553,6 +1574,10 @@ final class GeometryProgram {
 			return RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
 		}
 
+		if (GLINT.equals(name)) {
+			return RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR, false);
+		}
+
 		// The noise image tiles and everything else clamps, the same rule the chain follows.
 		//
 		// A COLOUR TARGET is never read past level nought here, even where it carries a chain, and
@@ -1601,6 +1626,12 @@ final class GeometryProgram {
 	 */
 	void atlas(GpuTextureView view) {
 		this.atlas = view;
+	}
+
+	/** The enchantment glint texture and sampler for a combined inline-glint draw, set per draw. */
+	void glint(GpuTextureView view, GpuSampler sampler) {
+		this.glint = view;
+		this.glintSampler = sampler;
 	}
 
 	/** Whether the pipeline a pass has bound is this program's. */
@@ -1887,6 +1918,8 @@ final class GeometryProgram {
 		// program's, and re-clearing them once per program was about ninety of the standalone
 		// clears a reload frame paid.
 		this.constants = null;
+		this.glint = null;
+		this.glintSampler = null;
 
 		// Dropped with the textures they name rather than left standing. Nothing binds a released
 		// program before it is prepared again, and prepare settles these afresh, so this only shortens
@@ -2022,6 +2055,11 @@ final class GeometryProgram {
 			// own disc: a name bound to nothing at all throws at the bind. imageView says why it is
 			// white and not black.
 			return this.constants.white();
+		}
+
+		if (one.glint) {
+			// Black when a draw provides no GlintSampler so additive glint contributes zero.
+			return this.constants.black();
 		}
 
 		if (OVERLAY.equals(sampler)) {
@@ -2440,6 +2478,7 @@ final class GeometryProgram {
 		}
 
 		return ATLAS.contains(sampler) || LIGHTMAP.equals(sampler) || OVERLAY.equals(sampler)
+				|| GLINT.equals(sampler)
 				// A target this pass writes counts only where the copy answers it; the pixel stands
 				// in everywhere else, and the load has already said why.
 				|| (kind == SamplerPlan.Kind.COLORTEX && (!collides(binding) || copied(binding)))

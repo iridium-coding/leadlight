@@ -34,7 +34,7 @@ import java.util.Set;
 final class TranslatedProgramCodec {
 
 	/** Bumped by hand when the layout changes. It is part of the key, so old blobs go unread. */
-	static final String FORMAT = "leadlight-translation-1";
+	static final String FORMAT = "leadlight-translation-2";
 
 	private TranslatedProgramCodec() {
 	}

@@ -1,6 +1,7 @@
 package dev.leadlight.pack.option;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -30,6 +31,19 @@ class EngineDefinesTest {
 		assertEquals(List.of("MC_OS_WINDOWS"), systemSymbols(EngineDefines.Os.WINDOWS));
 		assertEquals(List.of("MC_OS_LINUX"), systemSymbols(EngineDefines.Os.LINUX));
 		assertEquals(List.of("MC_OS_UNKNOWN"), systemSymbols(EngineDefines.Os.OTHER));
+	}
+
+	@Test
+	void posesInlineGlintOnlyWhenSupportedByTheGame() {
+		Map<String, String> without = EngineDefines.table(new EngineDefines.Environment(
+				EngineDefines.DEFAULT_MC_VERSION, EngineDefines.Os.MAC, "", "", 4, false,
+				Map.of(), List.of(), null, false, false));
+		Map<String, String> with = EngineDefines.table(new EngineDefines.Environment(
+				EngineDefines.DEFAULT_MC_VERSION, EngineDefines.Os.MAC, "", "", 4, false,
+				Map.of(), List.of(), null, false, true));
+
+		assertFalse(without.containsKey("IRIS_INLINE_GLINT"));
+		assertTrue(with.containsKey("IRIS_INLINE_GLINT"));
 	}
 
 	private static List<String> systemSymbols(EngineDefines.Os os) {

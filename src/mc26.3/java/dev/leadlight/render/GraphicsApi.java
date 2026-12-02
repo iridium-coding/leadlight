@@ -519,7 +519,8 @@ public final class GraphicsApi {
 
 		for (VertexFormat format : ((RenderPipelineAccessor) pipeline).leadlight$declaredFormats()) {
 			@SuppressWarnings("ReferenceEquality")
-			boolean entity = format == DefaultVertexFormat.ENTITY;
+			boolean entity = format == DefaultVertexFormat.ENTITY
+					|| format == DefaultVertexFormat.ENTITY_GLINT_SPECIAL;
 			if (entity) {
 				return true;
 			}

@@ -74,6 +74,27 @@ public enum VertexInputs {
 	ENTITY_FULLBRIGHT,
 
 	/**
+	 * The entity mesh drawn by one of Minecraft 26.3's combined inline-glint pipelines that bind
+	 * {@code DefaultVertexFormat.ENTITY} ({@code ARMOR_CUTOUT_NO_CULL_GLINT},
+	 * {@code ENTITY_SOLID_GLINT}, {@code ITEM_CUTOUT_GLINT}, {@code ITEM_TRANSLUCENT_GLINT}).
+	 * <p>
+	 * Same nine attributes as {@link #ENTITY}, with two differences in the translation:
+	 * {@code DynamicTransforms.TextureMat} carries the scrolling glint transform rather than the
+	 * base texture's transform, so pack reads of {@code gl_TextureMatrix[0]} stay identity while
+	 * {@code mc_hasGlint()} and {@code mc_sampleGlint()} sample the glint from {@code UV0}.
+	 */
+	ENTITY_GLINT,
+
+	/**
+	 * The ten-element {@code ENTITY_GLINT_SPECIAL} mesh bound by
+	 * {@code ITEM_CUTOUT_GLINT_SPECIAL} and {@code ITEM_TRANSLUCENT_GLINT_SPECIAL} on Minecraft
+	 * 26.3+: the seven vanilla attributes (with {@code UV3} between {@code UV2} and {@code Normal})
+	 * plus this engine's three appended entity attributes, with inline glint coordinates computed
+	 * from {@code UV3}.
+	 */
+	ENTITY_GLINT_SPECIAL,
+
+	/**
 	 * The game's own particle mesh: the four elements of {@code DefaultVertexFormat.PARTICLE}, out of
 	 * which the names a pack reads are made. Two families bind it, the quad particles and the
 	 * weather. {@link ParticleVertex} carries the renaming and says what a particle has not got.
@@ -208,7 +229,24 @@ public enum VertexInputs {
 	 * contract, and what it changes is {@code UV2} rather than {@code UV1}.
 	 */
 	public boolean overlay() {
-		return this == ENTITY || this == ENTITY_FULLBRIGHT;
+		return this == ENTITY || this == ENTITY_FULLBRIGHT
+				|| this == ENTITY_GLINT || this == ENTITY_GLINT_SPECIAL;
+	}
+
+	/**
+	 * Whether this contract is for one of Minecraft 26.3's combined inline-glint pipelines, whose
+	 * {@code DynamicTransforms.TextureMat} carries the glint transform rather than the albedo's.
+	 */
+	public boolean inlineGlint() {
+		return this == ENTITY_GLINT || this == ENTITY_GLINT_SPECIAL;
+	}
+
+	/**
+	 * Whether this contract binds {@code ENTITY_GLINT_SPECIAL} ({@code UV3} before {@code Normal})
+	 * and computes inline glint coordinates from {@code UV3} rather than {@code UV0}.
+	 */
+	public boolean specialGlint() {
+		return this == ENTITY_GLINT_SPECIAL;
 	}
 
 	/**
@@ -236,7 +274,8 @@ public enum VertexInputs {
 		return switch (this) {
 			case FULLSCREEN -> LegacyGlsl.FULLSCREEN_ELEMENTS;
 			case TERRAIN, TERRAIN_SEPARATE_AO -> SodiumVertex.ATTRIBUTES;
-			case ENTITY, ENTITY_FULLBRIGHT -> EntityVertex.ATTRIBUTES;
+			case ENTITY, ENTITY_FULLBRIGHT, ENTITY_GLINT -> EntityVertex.ATTRIBUTES;
+			case ENTITY_GLINT_SPECIAL -> EntityVertex.GLINT_SPECIAL_ATTRIBUTES;
 			case GLINT -> GlintVertex.ATTRIBUTES;
 			case CRUMBLING -> CrumblingVertex.ATTRIBUTES;
 			case MOVING_BLOCK -> MovingBlockVertex.ATTRIBUTES;

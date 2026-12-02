@@ -104,7 +104,17 @@ public final class EntityMesh {
 	 * state, and Sodium hands every format a global id at construction
 	 * ({@code mixin/core/render/VertexFormatMixin}), which its serializer registry keys its cache on.
 	 */
-	private static final VertexFormat FORMAT = extend();
+	private static final VertexFormat FORMAT = extend(DefaultVertexFormat.ENTITY);
+
+	/**
+	 * The game's {@code ENTITY_GLINT_SPECIAL} format (Minecraft 26.3+) with the same three elements
+	 * appended after its seven, or null on Minecraft 26.2 where that format does not exist.
+	 * <p>
+	 * The three appended elements go LAST — after {@code UV3} and {@code Normal} — rather than
+	 * before {@code UV3} as in Iris, so that the game's own {@code core/item} shader keeps every
+	 * vanilla element at its original location when a fallback draw binds this format.
+	 */
+	private static final @Nullable VertexFormat GLINT_SPECIAL_FORMAT = extendGlintSpecial();
 
 	/**
 	 * The mesh a moving block is built from while the entity mesh carries, which is Iris's terrain
@@ -163,6 +173,13 @@ public final class EntityMesh {
 	}
 
 	/**
+	 * The extended {@code ENTITY_GLINT_SPECIAL} format on Minecraft 26.3+, or null on Minecraft 26.2.
+	 */
+	public static @Nullable VertexFormat glintSpecialFormat() {
+		return GLINT_SPECIAL_FORMAT;
+	}
+
+	/**
 	 * The extended format of a moving block, whether or not it is in force, for the reason
 	 * {@link #format()} is handed out that way.
 	 */
@@ -202,6 +219,13 @@ public final class EntityMesh {
 		boolean entity = declared == DefaultVertexFormat.ENTITY;
 		if (entity) {
 			return FORMAT;
+		}
+
+		VertexFormat gameSpecial = GamePipelines.entityGlintSpecialFormat();
+		@SuppressWarnings("ReferenceEquality")
+		boolean glintSpecial = gameSpecial != null && declared == gameSpecial;
+		if (glintSpecial) {
+			return GLINT_SPECIAL_FORMAT;
 		}
 
 		@SuppressWarnings("ReferenceEquality")
@@ -408,9 +432,9 @@ public final class EntityMesh {
 	 * which is what the game spells {@code Normal} as and what the fourth component being a
 	 * handedness needs. Each is a whole number of words wide, which a vertex has to stay.
 	 */
-	private static VertexFormat extend() {
-		VertexFormat.Builder builder = VertexFormat.builder(DefaultVertexFormat.ENTITY.getStepRate());
-		for (VertexFormatElement element : DefaultVertexFormat.ENTITY.getElements()) {
+	private static VertexFormat extend(VertexFormat base) {
+		VertexFormat.Builder builder = VertexFormat.builder(base.getStepRate());
+		for (VertexFormatElement element : base.getElements()) {
 			builder.addAttribute(element.name(), element.format());
 		}
 
@@ -418,6 +442,12 @@ public final class EntityMesh {
 				.addAttribute(EntityVertex.MID_TEX_COORD, GpuFormat.RG32_FLOAT)
 				.addAttribute(EntityVertex.TANGENT, GpuFormat.RGBA8_SNORM)
 				.build();
+	}
+
+	private static @Nullable VertexFormat extendGlintSpecial() {
+		VertexFormat base = GamePipelines.entityGlintSpecialFormat();
+
+		return base == null ? null : extend(base);
 	}
 
 	/**
