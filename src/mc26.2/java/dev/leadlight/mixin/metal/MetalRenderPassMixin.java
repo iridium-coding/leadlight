@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.metallum.mtl.MTLPixelFormat;
 import com.metallum.mtl.MTLRenderCommandEncoder;
 import com.mojang.blaze3d.textures.GpuTextureView;
+import dev.leadlight.metal.MetalViewport;
 import dev.leadlight.metal.MultiTarget;
 import dev.leadlight.metal.SamplerSlots;
 import dev.leadlight.metal.Objc;
@@ -35,7 +36,7 @@ import java.lang.foreign.MemorySegment;
  * compiled to read it from ({@link SamplerSlots}).
  */
 @Mixin(targets = "com.metallum.render.MetalRenderPass", remap = false)
-public abstract class MetalRenderPassMixin implements MultiTarget.Pass {
+public abstract class MetalRenderPassMixin implements MultiTarget.Pass, MetalViewport.Pass {
 
 	/** Metallum's own stage bits on a resource binding. */
 	@Unique
@@ -78,6 +79,70 @@ public abstract class MetalRenderPassMixin implements MultiTarget.Pass {
 	/** The Metal pixel format of each target after nought, nought where a slot is empty. */
 	@Unique
 	private long[] leadlight$formats = NO_EXTRA;
+
+	@Unique
+	private MetalViewport.@Nullable Encoder leadlight$viewportEncoder;
+
+	@Unique
+	private boolean leadlight$hasViewport;
+
+	@Unique
+	private boolean leadlight$viewportDirty;
+
+	@Unique
+	private double leadlight$vpX;
+
+	@Unique
+	private double leadlight$vpY;
+
+	@Unique
+	private double leadlight$vpWidth;
+
+	@Unique
+	private double leadlight$vpHeight;
+
+	@Override
+	public void leadlight$viewportEncoder(MetalViewport.Encoder encoder) {
+		this.leadlight$viewportEncoder = encoder;
+	}
+
+	@Override
+	public void leadlight$setViewport(int x, int y, int width, int height) {
+		this.leadlight$vpX = x;
+		this.leadlight$vpY = y;
+		this.leadlight$vpWidth = width;
+		this.leadlight$vpHeight = height;
+		this.leadlight$hasViewport = true;
+		this.leadlight$viewportDirty = true;
+	}
+
+	@Inject(method = "bindDrawState", at = @At("TAIL"), require = 1)
+	private void leadlight$applyViewport(MTLRenderCommandEncoder encoder, CallbackInfo callback) {
+		if (this.leadlight$hasViewport) {
+			if (this.leadlight$viewportDirty) {
+				encoder.setViewport(this.leadlight$vpX, this.leadlight$vpY,
+						this.leadlight$vpWidth, this.leadlight$vpHeight, 0.0, 1.0);
+				this.leadlight$viewportDirty = false;
+				if (this.leadlight$viewportEncoder != null) {
+					this.leadlight$viewportEncoder.leadlight$markViewportModified(true);
+				}
+			}
+		} else if (this.leadlight$viewportEncoder != null
+				&& this.leadlight$viewportEncoder.leadlight$viewportModified()) {
+			GpuTextureView target = this.colorTexture != null ? this.colorTexture : this.depthTexture;
+			if (target != null) {
+				encoder.setViewport(0.0, 0.0, target.getWidth(0), target.getHeight(0), 0.0, 1.0);
+			}
+			this.leadlight$viewportEncoder.leadlight$markViewportModified(false);
+		}
+	}
+
+	@Inject(method = "invalidateEncoderState", at = @At("TAIL"), require = 1)
+	private void leadlight$invalidateViewport(CallbackInfo callback) {
+		if (this.leadlight$hasViewport) {
+			this.leadlight$viewportDirty = true;
+		}
+	}
 
 	@Override
 	public void leadlight$extraTargets(MultiTarget.Encoder encoder, @Nullable GpuTextureView[] targets,

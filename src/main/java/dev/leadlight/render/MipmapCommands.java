@@ -31,5 +31,17 @@ public interface MipmapCommands {
 	 * @return false when no pass is open on this encoder or this backend cannot, in which case
 	 *         the level keeps the viewport it was given
 	 */
-	boolean leadlight$viewport(int width, int height);
+	default boolean leadlight$viewport(int width, int height) {
+		return leadlight$viewport(0, 0, width, height);
+	}
+
+	/**
+	 * Gives the pass open on this encoder a viewport at {@code (x, y)} of size
+	 * {@code (width, height)}, used both for mipmap-level passes and for full screen passes carrying
+	 * {@code scale.<program>}.
+	 *
+	 * @return false when no pass is open on this encoder, the extent is non-positive, or this
+	 *         backend cannot move the viewport
+	 */
+	boolean leadlight$viewport(int x, int y, int width, int height);
 }

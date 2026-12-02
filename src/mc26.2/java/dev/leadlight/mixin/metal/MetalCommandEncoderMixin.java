@@ -13,6 +13,7 @@ import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import dev.leadlight.Leadlight;
 import dev.leadlight.metal.MetalEncoderAccess;
+import dev.leadlight.metal.MetalViewport;
 import dev.leadlight.metal.MultiTarget;
 import dev.leadlight.metal.Objc;
 import dev.leadlight.render.MipmapCommands;
@@ -42,7 +43,8 @@ import java.util.Optional;
  * encoder that has them, and a multiple target pass carries on only in one with the same set.
  */
 @Mixin(targets = "com.metallum.render.MetalCommandEncoder", remap = false)
-public abstract class MetalCommandEncoderMixin implements MultiTarget.Encoder, MetalEncoderAccess, MipmapCommands {
+public abstract class MetalCommandEncoderMixin
+		implements MultiTarget.Encoder, MetalEncoderAccess, MipmapCommands, MetalViewport.Encoder {
 
 	@Shadow
 	private MTLCommandEncoder currentEncoder;
@@ -67,6 +69,12 @@ public abstract class MetalCommandEncoderMixin implements MultiTarget.Encoder, M
 
 	@Unique
 	private boolean leadlight$said;
+
+	@Unique
+	private MetalViewport.@Nullable Pass leadlight$openPass;
+
+	@Unique
+	private boolean leadlight$viewportModified;
 
 	@Shadow
 	abstract void endEncoder();
@@ -112,6 +120,11 @@ public abstract class MetalCommandEncoderMixin implements MultiTarget.Encoder, M
 	@Inject(method = "createRenderPass", at = @At("RETURN"), require = 1)
 	private void leadlight$extraTargets(RenderPassDescriptor descriptor,
 			CallbackInfoReturnable<RenderPassBackend> callback) {
+		if (callback.getReturnValue() instanceof MetalViewport.Pass viewportPass) {
+			viewportPass.leadlight$viewportEncoder(this);
+			this.leadlight$openPass = viewportPass;
+		}
+
 		List<RenderPassDescriptor.Attachment<Optional<Vector4fc>>> attachments =
 				descriptor.colorAttachments();
 		int count = Math.min(attachments.size(), MultiTarget.MAX_TARGETS);
@@ -166,9 +179,15 @@ public abstract class MetalCommandEncoderMixin implements MultiTarget.Encoder, M
 		}
 	}
 
+	@Inject(method = "submitRenderPass", at = @At("TAIL"), require = 1)
+	private void leadlight$passSubmitted(CallbackInfo callback) {
+		this.leadlight$openPass = null;
+	}
+
 	@Inject(method = "endEncoder", at = @At("TAIL"), require = 1)
 	private void leadlight$ended(CallbackInfo callback) {
 		this.leadlight$openExtra = null;
+		this.leadlight$viewportModified = false;
 	}
 
 	@Override
@@ -267,10 +286,24 @@ public abstract class MetalCommandEncoderMixin implements MultiTarget.Encoder, M
 		return true;
 	}
 
-	/** The pass's Metal encoder is opened lazily at its first draw, so there is none to move yet. */
 	@Override
-	public boolean leadlight$viewport(int width, int height) {
-		return false;
+	public boolean leadlight$viewport(int x, int y, int width, int height) {
+		if (this.leadlight$openPass == null || width <= 0 || height <= 0) {
+			return false;
+		}
+
+		this.leadlight$openPass.leadlight$setViewport(x, y, width, height);
+		return true;
+	}
+
+	@Override
+	public boolean leadlight$viewportModified() {
+		return this.leadlight$viewportModified;
+	}
+
+	@Override
+	public void leadlight$markViewportModified(boolean modified) {
+		this.leadlight$viewportModified = modified;
 	}
 
 	@Override

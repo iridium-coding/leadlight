@@ -2,9 +2,11 @@ package dev.leadlight.render;
 
 import dev.leadlight.glsl.PackProgram;
 import dev.leadlight.glsl.TranslatedUnit;
+import dev.leadlight.mixin.access.CommandEncoderAccessor;
 import dev.leadlight.pack.model.ProgramStage;
 import dev.leadlight.pack.model.TargetName;
 import dev.leadlight.pack.model.TextureStage;
+import dev.leadlight.pack.model.ViewportScale;
 import dev.leadlight.pack.target.ChainPlan;
 import dev.leadlight.pack.target.SamplerPlan;
 import dev.leadlight.pack.target.TargetSchedule;
@@ -28,6 +30,7 @@ import com.mojang.blaze3d.shaders.ShaderSource;
 import com.mojang.blaze3d.shaders.ShaderType;
 import com.mojang.blaze3d.shaders.UniformType;
 import com.mojang.blaze3d.systems.CommandEncoder;
+import com.mojang.blaze3d.systems.CommandEncoderBackend;
 import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderPassDescriptor;
@@ -157,6 +160,9 @@ final class PackPass {
 
 	/** Whether the colour image this program stores into was already said to be unwritable. */
 	private boolean unwritableNoted;
+
+	/** Whether this backend's refusal to move a scaled viewport was already logged for this pass. */
+	private boolean viewportUnsupportedNoted;
 
 	/** The custom image views this program asks for and the device cannot give, said once. */
 	private final List<String> unusableViews;
@@ -478,6 +484,10 @@ final class PackPass {
 							+ " pixels");
 		}
 
+		if (!this.last && !this.pass.viewport().full()) {
+			line.append(", viewport scaled to ").append(this.pass.viewport().describe());
+		}
+
 		line.append(", ")
 				.append(this.loaded.program().uniforms().size()).append(" uniforms and ")
 				.append(this.samplers.size()).append(" samplers, ")
@@ -564,14 +574,39 @@ final class PackPass {
 			descriptor.withUnusedColorAttachment();
 		}
 
-		descriptor.withRenderArea(area(screenWidth, screenHeight));
+		// Keep the pass's render area at the full target extent even when scale.<program> shrinks
+		// the viewport: a smaller render area would leave the rest of a first-write target
+		// uncleared and could clip against scissor bounds when an offset or >1 scale is used.
+		RenderPass.RenderArea area = area(screenWidth, screenHeight);
+		descriptor.withRenderArea(area);
 
 		if (targets.hasPendingClears()) {
 			targets.flushPending(encoder);
 		}
 
 		try (RenderPass pass = encoder.createRenderPass(descriptor.build())) {
+			applyViewport(encoder, area);
 			record(pass, targets, depthView, distantView, quad, uniforms);
+		}
+	}
+
+	private void applyViewport(CommandEncoder encoder, RenderPass.RenderArea area) {
+		ViewportScale viewport = this.pass.viewport();
+		if (viewport.full()) {
+			return;
+		}
+
+		CommandEncoderBackend backend = ((CommandEncoderAccessor) encoder).leadlight$backend();
+		if (backend instanceof MipmapCommands commands
+				&& commands.leadlight$viewport(viewport.x(area.width()), viewport.y(area.height()),
+						viewport.width(area.width()), viewport.height(area.height()))) {
+			return;
+		}
+
+		if (!this.viewportUnsupportedNoted) {
+			this.viewportUnsupportedNoted = true;
+			Leadlight.logger().warn("{} asked for viewport scale {}, which this backend could not "
+					+ "apply; running at full target size instead", this.path, viewport.describe());
 		}
 	}
 

@@ -1,8 +1,10 @@
 package dev.leadlight.mixin.metal;
 
 import com.metallum.render.LeadlightMetalBridge;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
 import dev.leadlight.metal.MetalHost;
+import dev.leadlight.metal.MetalViewport;
 import dev.leadlight.metal.SamplerSlots;
 import dev.leadlight.render.ShadowCompare;
 import dev.leadlight.render.storage.StorageBuffers;
@@ -11,8 +13,11 @@ import io.github.kokodio.metaljvm.metal.MTLBuffer;
 import io.github.kokodio.metaljvm.metal.MTLRenderCommandEncoder;
 import io.github.kokodio.metaljvm.metal.MTLSamplerState;
 import io.github.kokodio.metaljvm.metal.MTLTexture;
+import io.github.kokodio.metaljvm.metal.MTLViewport;
 import org.jspecify.annotations.Nullable;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Coerce;
@@ -29,7 +34,7 @@ import java.lang.foreign.MemorySegment;
  * build nothing here opens encoders.
  */
 @Mixin(targets = "com.metallum.render.MetalRenderPass", remap = false)
-public abstract class MetalRenderPassMixin {
+public abstract class MetalRenderPassMixin implements MetalViewport.Pass {
 
 	/** Metallum's own stage bits on a resource binding. */
 	@Unique
@@ -41,6 +46,10 @@ public abstract class MetalRenderPassMixin {
 	@Unique
 	private static final int SAMPLER_SLOTS = 16;
 
+	@Shadow
+	@Final
+	private GpuTextureView targetView;
+
 	@Unique
 	private @Nullable Object leadlight$pipeline;
 
@@ -50,6 +59,70 @@ public abstract class MetalRenderPassMixin {
 
 	@Unique
 	private int leadlight$binding;
+
+	@Unique
+	private MetalViewport.@Nullable Encoder leadlight$viewportEncoder;
+
+	@Unique
+	private boolean leadlight$hasViewport;
+
+	@Unique
+	private boolean leadlight$viewportDirty;
+
+	@Unique
+	private double leadlight$vpX;
+
+	@Unique
+	private double leadlight$vpY;
+
+	@Unique
+	private double leadlight$vpWidth;
+
+	@Unique
+	private double leadlight$vpHeight;
+
+	@Override
+	public void leadlight$viewportEncoder(MetalViewport.Encoder encoder) {
+		this.leadlight$viewportEncoder = encoder;
+	}
+
+	@Override
+	public void leadlight$setViewport(int x, int y, int width, int height) {
+		this.leadlight$vpX = x;
+		this.leadlight$vpY = y;
+		this.leadlight$vpWidth = width;
+		this.leadlight$vpHeight = height;
+		this.leadlight$hasViewport = true;
+		this.leadlight$viewportDirty = true;
+	}
+
+	@Inject(method = "bindDrawState", at = @At("TAIL"), require = 1)
+	private void leadlight$applyViewport(MTLRenderCommandEncoder encoder, CallbackInfo callback) {
+		if (this.leadlight$hasViewport) {
+			if (this.leadlight$viewportDirty) {
+				encoder.setViewport(new MTLViewport(this.leadlight$vpX, this.leadlight$vpY,
+						this.leadlight$vpWidth, this.leadlight$vpHeight, 0.0, 1.0));
+				this.leadlight$viewportDirty = false;
+				if (this.leadlight$viewportEncoder != null) {
+					this.leadlight$viewportEncoder.leadlight$markViewportModified(true);
+				}
+			}
+		} else if (this.leadlight$viewportEncoder != null
+				&& this.leadlight$viewportEncoder.leadlight$viewportModified()) {
+			if (this.targetView != null) {
+				encoder.setViewport(new MTLViewport(0.0, 0.0,
+						this.targetView.getWidth(0), this.targetView.getHeight(0), 0.0, 1.0));
+			}
+			this.leadlight$viewportEncoder.leadlight$markViewportModified(false);
+		}
+	}
+
+	@Inject(method = "invalidateEncoderState", at = @At("TAIL"), require = 1)
+	private void leadlight$invalidateViewport(CallbackInfo callback) {
+		if (this.leadlight$hasViewport) {
+			this.leadlight$viewportDirty = true;
+		}
+	}
 
 	@Inject(method = "setPipeline", at = @At("HEAD"), require = 1)
 	private void leadlight$pipeline(BackendRenderPipeline pipeline, CallbackInfo callback) {
