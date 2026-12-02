@@ -529,6 +529,25 @@ public final class GraphicsApi {
 	}
 
 	/**
+	 * The vertex format a pipeline declares at one buffer binding, read off its raw field rather
+	 * than {@code getVertexFormatBinding}, which {@code RenderPipelineMixin} rewrites while
+	 * {@link EntityMesh#carrying()} is true. Falls back to the getter outside a mixin runtime so
+	 * unit tests observe the same declared format.
+	 */
+	public static @Nullable VertexFormat declaredVertexFormat(RenderPipeline pipeline,
+			int bindingIndex) {
+		if (pipeline instanceof RenderPipelineAccessor accessor) {
+			List<@Nullable VertexFormat> declared = accessor.leadlight$declaredFormats();
+
+			return declared != null && bindingIndex >= 0 && bindingIndex < declared.size()
+					? declared.get(bindingIndex)
+					: null;
+		}
+
+		return pipeline.getVertexFormatBinding(bindingIndex);
+	}
+
+	/**
 	 * Ends the pass the level is being drawn through, so the engine can record what a pass may not
 	 * hold; the level's next draw opens it again. {@link LevelPass} says why.
 	 */

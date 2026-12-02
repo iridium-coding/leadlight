@@ -370,8 +370,10 @@ public final class EntityDraw extends FamilyDraw {
 		 * <p>
 		 * The entity one is {@link EntityMesh}'s rather than the game's own: this is what a pipeline
 		 * of this engine's is built to bind, and it is what the game's own entity pipelines report
-		 * while the mesh carries. The rows are only ever read while it does, {@link #served} refusing
-		 * the whole family otherwise, so the two answers cannot be taken under different ones. The
+		 * while the mesh carries. Prefetch may read the rows before {@link EntityMesh#settle()} has
+		 * moved {@code carrying}, so {@link #decodable} checks against
+		 * {@link EntityMesh#carriedBinding} while {@link #served} refuses every draw until the mesh
+		 * actually carries. The
 		 * moving-block one is {@link EntityMesh}'s too and on the same terms, the three pipelines a
 		 * moving block is drawn with reporting it while the mesh carries. The others keep the game's,
 		 * their elements being untouched by any of this.
@@ -2574,9 +2576,18 @@ public final class EntityDraw extends FamilyDraw {
 	 * ({@code :55}). Written without its format tabulated, either row would claim the entity mesh,
 	 * which {@link Element#format} answers for any pipeline no table names, and this gate would
 	 * catch it.
+	 * <p>
+	 * <strong>Checked against {@link EntityMesh#carriedBinding} over the pipeline's declared format,
+	 * not the live {@code carrying}-gated getter.</strong> Family prefetch runs at startup, on pack
+	 * selection in the main menu, and off-thread right after an in-world toggle before Sodium's next
+	 * {@code initRenderer} settles {@code EntityMesh}. Checking the live getter there sees the
+	 * unextended game format, logs false mismatches for every entity and moving-block row, and skips
+	 * warming the whole family. Actual draws remain gated on {@link EntityMesh#carrying()} in
+	 * {@link #served}.
 	 */
-	private static boolean decodable(Element element) {
-		VertexFormat format = element.pipeline().getVertexFormatBinding(0);
+	static boolean decodable(Element element) {
+		VertexFormat declared = GraphicsApi.declaredVertexFormat(element.pipeline(), 0);
+		VertexFormat format = EntityMesh.carriedBinding(element.pipeline(), declared);
 		if (element.format().equals(format)) {
 			return true;
 		}
@@ -2585,6 +2596,17 @@ public final class EntityDraw extends FamilyDraw {
 				+ "game keeps its own shader for it", element.element(), format, element.format());
 
 		return false;
+	}
+
+	/** Every primary row {@link #readPrograms} validates through {@link #decodable}, for tests. */
+	static List<Element> checkedElements() {
+		List<Element> all = new ArrayList<>(ELEMENTS.size() + FIXED.size() + 2);
+		all.addAll(ELEMENTS.values());
+		all.addAll(FIXED.values());
+		all.add(GLINT_EARLY);
+		all.add(CRUMBLING_EARLY);
+
+		return List.copyOf(all);
 	}
 
 	/**

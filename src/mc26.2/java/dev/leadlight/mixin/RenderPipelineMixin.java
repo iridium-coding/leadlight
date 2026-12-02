@@ -47,7 +47,7 @@ public abstract class RenderPipelineMixin {
 	 * field and allocate nothing.
 	 */
 	@Unique
-	private VertexFormat @Nullable [] leadlight$carried;
+	private volatile VertexFormat @Nullable [] leadlight$carried;
 
 	@Inject(method = "getVertexFormatBindings", at = @At("RETURN"), cancellable = true, require = 1)
 	private void leadlight$bindings(CallbackInfoReturnable<VertexFormat[]> callback) {
@@ -80,7 +80,7 @@ public abstract class RenderPipelineMixin {
 		VertexFormat[] carried = declared.clone();
 		boolean moved = false;
 		for (int binding = 0; binding < carried.length; binding++) {
-			VertexFormat one = EntityMesh.binding(pipeline, carried[binding]);
+			VertexFormat one = EntityMesh.carriedBinding(pipeline, carried[binding]);
 			moved = moved || one != carried[binding];
 			carried[binding] = one;
 		}

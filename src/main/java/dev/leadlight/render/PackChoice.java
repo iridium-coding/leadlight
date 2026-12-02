@@ -213,6 +213,7 @@ public final class PackChoice {
 				TerrainDraw.wanted(false);
 				EntityDraw.wanted(false);
 				HandDraw.wanted(false);
+				EntityMesh.settleIfNoLevel();
 				// The empty folder is the smaller half of the truth whenever a pack was named: what a
 				// player who has just deleted or renamed their only one needs told is which name went
 				// unanswered, and the folder being empty is why.
@@ -244,6 +245,7 @@ public final class PackChoice {
 				TerrainDraw.wanted(false);
 				EntityDraw.wanted(false);
 				HandDraw.wanted(false);
+				EntityMesh.settleIfNoLevel();
 				if (namedAPack()) {
 					packIsMissing(gameDirectory);
 					OpenedPack.forgetKept();
@@ -499,6 +501,10 @@ public final class PackChoice {
 				}
 			}
 
+			// Settle out of world before starting warmup so main-menu loads bring the game's entity
+			// pipelines onto the carried stride ahead of world join, and so a device refusal stops
+			// warmup from compiling entity/hand programs that can never draw.
+			EntityMesh.settleIfNoLevel();
 			live.startFamilyPrefetch();
 			turnOffImprovedTransparency();
 			if (!engine.chain()) {
