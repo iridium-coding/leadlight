@@ -82,7 +82,7 @@ public abstract class VulkanDeviceMixin implements StalePipelines {
 
 	/**
 	 * Whether the live pack's pipelines cross a resource reload rather than being compiled again
-	 * behind a held-back world. Turned off by {@code -Dvitrail.keepPackAcrossReload=false} rather
+	 * behind a held-back world. Turned off by {@code -Dleadlight.keepPackAcrossReload=false} rather
 	 * than by a rebuild, so both roads come out of one jar, and the line at every purge names the
 	 * one taken and counts what it did either way.
 	 */

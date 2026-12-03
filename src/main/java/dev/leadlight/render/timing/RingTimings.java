@@ -18,9 +18,9 @@ import java.util.Locale;
  * does the fence, the swap and the remap, so the number in the log is the stall itself rather than
  * a guess from the frame counter.
  * <p>
- * Off unless {@code -Dvitrail.ringTimings=N} asks for a report every N seconds, the same shape the
+ * Off unless {@code -Dleadlight.ringTimings=N} asks for a report every N seconds, the same shape the
  * per-pass profile takes: a clock nobody armed must not write a line into a player's log. A second
- * flag, {@code -Dvitrail.keepShadowRotate=true}, puts the old second rotate back, so both paths are
+ * flag, {@code -Dleadlight.keepShadowRotate=true}, puts the old second rotate back, so both paths are
  * timed on ONE jar rather than on two builds whose difference is anybody's guess. A
  * {@code leadlight/keep-shadow-rotate} file in the game directory says the same thing as that flag,
  * because the launcher's arguments are a place a session cannot reach while a file next to the

@@ -2273,7 +2273,7 @@ final class GeometryProgram {
 	 * targets most of its programs never read, Complementary's colortex4, colortex6 and colortex12
 	 * among them, and each one asked is copied at full size twice a frame. A name that is only
 	 * declared is still answered with the one pixel and never with the target: a layout can carry
-	 * every declared name, {@code -Dvitrail.declaredSamplers} puts them all back, and one image
+	 * every declared name, {@code -Dleadlight.declaredSamplers} puts them all back, and one image
 	 * cannot be an attachment and a texture of one pass. Sampled is read off the text with every
 	 * {@code #if} standing, so a read in a branch the compiler drops still asks.
 	 */

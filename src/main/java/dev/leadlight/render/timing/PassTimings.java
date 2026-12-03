@@ -40,7 +40,7 @@ import java.util.function.Supplier;
  * call, and the whole census costs an integer add apiece. It can be asked for every N seconds
  * instead of once, which is the only way to see a frame of play rather than a frame of setup.
  * The timed report is a different switch, and stays off unless the JVM is started with
- * {@code -Dvitrail.passTimings=N}, N being the seconds between two reports.
+ * {@code -Dleadlight.passTimings=N}, N being the seconds between two reports.
  * The timestamps are written where the game's own Tracy profiler writes its zones, outside the pass
  * on the frame's command buffer, and they are written at the all-commands stage, so a pass's time is
  * measured from the end of whatever preceded it to the end of its own work: serialised, which is
@@ -111,7 +111,7 @@ public final class PassTimings {
 	 * state is how a budget gets attacked at the wrong end. Asking for one every N seconds instead
 	 * gives the count that says what a frame really pays.
 	 * <p>
-	 * Two ways to ask, and the second is the one that matters: {@code -Dvitrail.passCensus=N} on
+	 * Two ways to ask, and the second is the one that matters: {@code -Dleadlight.passCensus=N} on
 	 * the command line, or a file {@code leadlight/pass-census} in the instance holding N, empty
 	 * meaning five. A JVM flag lives in the launcher, which is a place a session cannot reach; a
 	 * file beside the pack is a place it can, so a measurement can be armed, changed and disarmed
@@ -430,7 +430,7 @@ public final class PassTimings {
 	 * Puts back the render-thread first-draw compiles of the six on-demand families, so that the
 	 * hitch and its absence are read off ONE jar, for the reason {@link #keepRedoneWork} gives.
 	 * Armed by {@code leadlight/keep-first-draw-compiles} beside the pack or by
-	 * {@code -Dvitrail.keepFirstDrawCompiles}, read again at every pack load, and off otherwise,
+	 * {@code -Dleadlight.keepFirstDrawCompiles}, read again at every pack load, and off otherwise,
 	 * so a player never carries the old path.
 	 */
 	public static boolean keepFirstDrawCompiles() {

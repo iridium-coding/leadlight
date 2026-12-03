@@ -44,7 +44,7 @@
 	"options.leadlight.too_many_files": "Kan niet meerdere Shader-instellingenbestanden importeren!",
 	"options.leadlight.imported_settings": "Shader-instellingen geïmporteerd van \"%s\"",
 	"options.leadlight.failed_import": "Importeren van Shader-instellingenbestand \"%s\" mislukt",
-	"options.leadlight.forced": "Afgedwongen door vitrail/options.txt: %s",
+	"options.leadlight.forced": "Afgedwongen door leadlight/options.txt: %s",
 	"options.leadlight.removed": "Passes die deze backend niet kan bouwen, verwijderd: %s",
 	"options.leadlight.error": "%s",
 	"options.leadlight.no_pack": "Er is geen shader pack geladen",

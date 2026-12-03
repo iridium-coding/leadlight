@@ -300,7 +300,7 @@ public final class GraphicsApi {
 	/**
 	 * Empties the engine's pipelines where the game empties its own, at the instant a resource
 	 * reload replaces the game's pipeline cache. The live pack's pipelines are carried over unless
-	 * {@code -Dvitrail.keepPackAcrossReload=false} says otherwise; the engine's own, which carry no
+	 * {@code -Dleadlight.keepPackAcrossReload=false} says otherwise; the engine's own, which carry no
 	 * load, go every time and are compiled again by the next frame that wants them, as on 26.2.
 	 */
 	public static void purge() {

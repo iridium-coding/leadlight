@@ -44,7 +44,7 @@
 	"options.leadlight.too_many_files": "셰이더 설정을 중복하여 적용할 수 없습니다.",
 	"options.leadlight.imported_settings": "\"%s\" 파일에서 셰이더 설정을 가져왔습니다.",
 	"options.leadlight.failed_import": "\"%s\" 파일에서 셰이더 설정을 가져오지 못하였습니다.",
-	"options.leadlight.forced": "vitrail/options.txt에서 강제된 항목: %s",
+	"options.leadlight.forced": "leadlight/options.txt에서 강제된 항목: %s",
 	"options.leadlight.removed": "이 백엔드가 만들 수 없어 제외한 패스: %s",
 	"options.leadlight.error": "%s",
 	"options.leadlight.no_pack": "불러온 셰이더 팩이 없습니다",

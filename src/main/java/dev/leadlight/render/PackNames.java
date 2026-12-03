@@ -79,7 +79,7 @@ public final class PackNames {
 		long names = NAMES.getAndSet(0L);
 		if (ShaderDebugInfo.asked()) {
 			Leadlight.logger().warn("Debug names LEFT IN every module, asked for by "
-					+ "-Dvitrail.shaderDebugInfo ({} modules built this load, none walked): a pack "
+					+ "-Dleadlight.shaderDebugInfo ({} modules built this load, none walked): a pack "
 					+ "identifier that collides with Metal's namespace refuses its pipeline on "
 					+ "Apple hardware, which is what dropping them prevents", compiled);
 
@@ -89,7 +89,7 @@ public final class PackNames {
 		Leadlight.logger().info("Debug names dropped off what the outside never asks for: {} names in "
 						+ "{} of the {} pack modules walked ({} modules built this load in all, the "
 						+ "rest served already stripped), which is the default. "
-						+ "-Dvitrail.shaderDebugInfo would leave them in, and this line is said "
+						+ "-Dleadlight.shaderDebugInfo would leave them in, and this line is said "
 						+ "either way so that a reading can name the state it was taken under",
 				names, stripped, walked, compiled);
 	}

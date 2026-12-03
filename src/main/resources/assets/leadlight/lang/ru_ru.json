@@ -44,7 +44,7 @@
 	"options.leadlight.too_many_files": "Невозможно загрузить несколько файлов с настройками.",
 	"options.leadlight.imported_settings": "Загружены настройки шейдеров из «%s»",
 	"options.leadlight.failed_import": "Не удалось загрузить настройки из «%s»",
-	"options.leadlight.forced": "Задано принудительно в vitrail/options.txt: %s",
+	"options.leadlight.forced": "Задано принудительно в leadlight/options.txt: %s",
 	"options.leadlight.removed": "Проходы, которые этот бэкенд не может собрать, убраны: %s",
 	"options.leadlight.error": "%s",
 	"options.leadlight.no_pack": "Набор шейдеров не загружен",

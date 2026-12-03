@@ -44,7 +44,7 @@
 	"options.leadlight.too_many_files": "Nie można zaimportować wielu plików z ustawieniami shaderów!",
 	"options.leadlight.imported_settings": "Zaimportowano ustawienia shaderów z \"%s\"",
 	"options.leadlight.failed_import": "Nie udało się zaimportować pliku z ustawieniami shaderów \"%s\"",
-	"options.leadlight.forced": "Wymuszone przez vitrail/options.txt: %s",
+	"options.leadlight.forced": "Wymuszone przez leadlight/options.txt: %s",
 	"options.leadlight.removed": "Przebiegi, których ten backend nie potrafi zbudować, usunięte: %s",
 	"options.leadlight.error": "%s",
 	"options.leadlight.no_pack": "Nie wczytano żadnego pakietu shaderów",

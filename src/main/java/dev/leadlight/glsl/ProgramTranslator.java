@@ -512,7 +512,7 @@ public final class ProgramTranslator {
 	 * three times too many. {@code render/SamplerReach} answers the same question on the compiled
 	 * module, where the branches are settled, and the layout is built from that. What this is still
 	 * for is the two roads where that answer is not there: a module SPIRV-Cross would not read
-	 * twice, and {@code -Dvitrail.declaredSamplers}.
+	 * twice, and {@code -Dleadlight.declaredSamplers}.
 	 */
 	private static List<TranslatedUnit.Uniform> sampledFirst(
 			Map<String, TranslatedUnit.Uniform> samplers, Set<String> sampled) {

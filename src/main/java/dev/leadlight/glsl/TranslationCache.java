@@ -67,7 +67,7 @@ import java.util.zip.InflaterOutputStream;
  * <p>
  * The store is bounded at a quarter of a gigabyte, and bounded per edition rather than in total: a
  * development install that keeps a neighbour holds two editions and half a gigabyte. It is off
- * until somebody installs it. {@code -Dvitrail.translationDir=<path>} installs it outside the game,
+ * until somebody installs it. {@code -Dleadlight.translationDir=<path>} installs it outside the game,
  * which is how the harness reaches it.
  * <p>
  * <strong>The edition is the version this build declares, and the commit it was built

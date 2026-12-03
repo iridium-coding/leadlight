@@ -16,7 +16,7 @@ import java.nio.file.Path;
  * with one variable between them.
  * <p>
  * A file {@code leadlight/legacy-terrain-filter} in the game directory, or
- * {@code -Dvitrail.legacyTerrainFilter=true}. Read again at every pack load, so the Reload Shaders
+ * {@code -Dleadlight.legacyTerrainFilter=true}. Read again at every pack load, so the Reload Shaders
  * key is the whole gesture. F3 and T is not one: a resource reload does not read the pack again, so
  * it leaves the state where it was, whether or not it rebuilds the pipelines the pack draws with.
  * The state is written to the log
@@ -79,7 +79,7 @@ public final class LegacyTerrainFilter {
 		if (on) {
 			Leadlight.logger().warn("A pack's terrain reads the block atlas through the GAME's "
 					+ "filtered sampler, asked for by leadlight/{} or by "
-					+ "-Dvitrail.legacyTerrainFilter. That is what this engine bound before and what "
+					+ "-Dleadlight.legacyTerrainFilter. That is what this engine bound before and what "
 					+ "Iris never binds. Remove it and reload the pack to go back",
 					ARM_FILE);
 			return;

@@ -16,7 +16,7 @@ import java.util.ArrayDeque;
 import java.util.List;
 
 /**
- * Development aid, off unless the game is started with {@code -Dvitrailmetal.debugScript=<file>}:
+ * Development aid, off unless the game is started with {@code -Dleadlight.debugScript=<file>}:
  * runs a list of steps once a world is on screen, so a picture can be checked without anyone at the
  * keyboard. One step per line:
  * <pre>

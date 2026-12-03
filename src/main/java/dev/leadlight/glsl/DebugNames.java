@@ -53,7 +53,7 @@ import java.util.BitSet;
  * harder one: it has to be carried through the binding side too, which keys on those very names.
  * <p>
  * <strong>It does not run when debug information was asked for.</strong> Somebody who set
- * {@code -Dvitrail.shaderDebugInfo=true} wants to read the module, and a module full of
+ * {@code -Dleadlight.shaderDebugInfo=true} wants to read the module, and a module full of
  * {@code _123} is not readable; that state is already in the module cache's key, so the two never
  * serve each other's blobs.
  * <p>

@@ -2847,7 +2847,7 @@ public final class PackChain {
 
 	/**
 	 * Whether the world moving under the pack is noticed before the level rather than after it.
-	 * Turned off by {@code -Dvitrail.reloadBeforeLevel=false} rather than by a rebuild, so the join
+	 * Turned off by {@code -Dleadlight.reloadBeforeLevel=false} rather than by a rebuild, so the join
 	 * that pays once and the join that pays twice come out of one jar. On is the default, and the
 	 * log names the road either way.
 	 */

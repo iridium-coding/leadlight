@@ -44,7 +44,7 @@
 	"options.leadlight.too_many_files": "シェーダー設定ファイルは複数個インポートできません！",
 	"options.leadlight.imported_settings": "シェーダー設定を「%s」からインポートしました。",
 	"options.leadlight.failed_import": "シェーダー設定ファイル「%s」のインポートに失敗しました！",
-	"options.leadlight.forced": "vitrail/options.txtによる強制：%s",
+	"options.leadlight.forced": "leadlight/options.txtによる強制：%s",
 	"options.leadlight.removed": "このバックエンドでは構築できず、除外したパス：%s",
 	"options.leadlight.error": "%s",
 	"options.leadlight.no_pack": "シェーダーパックが読み込まれていません",

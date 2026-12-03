@@ -22,7 +22,7 @@ import java.util.stream.Collectors;
  * reading settles, so this says it.
  * <p>
  * A file {@code leadlight/transfer-in-pass} in the game directory, or
- * {@code -Dvitrail.transferInPass=true}. Each distinct call, pass and caller is said the first time
+ * {@code -Dleadlight.transferInPass=true}. Each distinct call, pass and caller is said the first time
  * it is seen; the running counts follow, at most every ten seconds, for as long as such calls keep
  * arriving. Asked once and the answer kept.
  */

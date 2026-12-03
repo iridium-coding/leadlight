@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * ({@code VUID-VkPipelineLayoutCreateInfo-descriptorType-03016}), where 26.2 draws the same pack
  * with none.
  * <p>
- * Only this engine's own compiles, only sampled images, and {@code -Dvitrail.declaredSamplers=true}
+ * Only this engine's own compiles, only sampled images, and {@code -Dleadlight.declaredSamplers=true}
  * puts the whole declared list back, as on 26.2. A name dropped here is still bound at draw time,
  * which costs nothing: a pass looks a bound name up in the pipeline's own uniforms and skips one the
  * pipeline does not carry.
@@ -121,7 +121,7 @@ public final class SamplerReach {
 		long dropped = DROPPED.getAndSet(0L);
 		if (DECLARED) {
 			Leadlight.logger().warn("Every DECLARED sampler given a binding, asked for by "
-					+ "-Dvitrail.declaredSamplers ({} modules built this load, none walked): a pack "
+					+ "-Dleadlight.declaredSamplers ({} modules built this load, none walked): a pack "
 					+ "whose shared include declares more samplers than a stage reads is numbered "
 					+ "past Metal's sixteen slots, which on Apple hardware takes an allocated set or is "
 					+ "refused",

@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * they stay, because a module whose every function and variable is called {@code _123} is not the
  * module somebody who asked for debug information meant to read.
  * <p>
- * {@code -Dvitrail.shaderDebugInfo=true} asks for it back, and the two states keep two sets of
+ * {@code -Dleadlight.shaderDebugInfo=true} asks for it back, and the two states keep two sets of
  * blobs: the switch changes the bytes a compile produces without changing the text it was handed,
  * so it goes into the module cache's key exactly as {@link RawLocals} does. Read once at start,
  * because the option it decides is set once at start.
