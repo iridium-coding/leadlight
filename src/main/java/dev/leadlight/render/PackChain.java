@@ -1703,6 +1703,35 @@ public final class PackChain {
 	}
 
 	/**
+	 * Hands Distant Horizons' far terrain over to this engine, mutes its unused post passes and
+	 * applies the pack's cloud hold before the level's frame graph executes.
+	 * <p>
+	 * Called at the head of every level frame from {@code EngineStages.frameGraphSetup}, before DH
+	 * enters its opaque LOD pass. Packs that have already given up on drawing the far terrain
+	 * (shipping neither {@code dh_terrain} nor {@code dh_water}, or having failed to prepare or
+	 * draw them) hand DH's terrain renderer and post passes back while still honouring the pack's
+	 * own cloud directive.
+	 */
+	public static void prepareDistant() {
+		PackChain chain = active;
+		GpuDevice device = RenderSystem.tryGetDevice();
+		Minecraft minecraft = Minecraft.getInstance();
+		if (disabled || chain == null || device == null || minecraft == null || !chainWanted) {
+			return;
+		}
+
+		if (chain.distant.abandoned()) {
+			DhLods.handBackTerrain();
+		} else {
+			DhLods.install();
+		}
+
+		// DH's own clouds stand on the pack's word alone, whether or not the far terrain is taken
+		// over, and are handed back with the pack in release.
+		DhLods.clouds(chain.values.avoidsDhClouds());
+	}
+
+	/**
 	 * Takes the far terrain's depth as it stands with its opaque half in, converted into the window
 	 * the pack reads, at the head of the moment the game has finished its opaque features.
 	 * <p>
@@ -1727,17 +1756,6 @@ public final class PackChain {
 		if (disabled || chain == null || device == null || minecraft == null || !chainWanted) {
 			return;
 		}
-
-		// Where the far terrain is taken over, and it is here rather than where the take needs it:
-		// this is the one point of the frame reached exactly when DH's far terrain matters to a
-		// pack. What it costs is that a takeover lands on the NEXT frame, DH having drawn its LODs
-		// long before this line; nothing of the picture turns on that, the frame before it being
-		// what this engine draws with the door shut.
-		DhLods.install();
-
-		// And DH's own clouds with it, on the pack's word and on nothing else: they are drawn whether
-		// or not the far terrain is taken over, and handed back with the pack in release.
-		DhLods.clouds(chain.values.avoidsDhClouds());
 
 		GpuTextureView served = chain.distant.served();
 		if (served == null && !chain.readsDistantDepth()) {

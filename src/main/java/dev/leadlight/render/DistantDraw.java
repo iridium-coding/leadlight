@@ -349,6 +349,13 @@ public final class DistantDraw extends FamilyDraw {
 	private boolean broken;
 
 	/**
+	 * Whether the opaque far terrain program permanently refused to prepare for this load. Once set,
+	 * neither camera half can draw under this engine, so DH takes its far terrain and post passes
+	 * back for the rest of the load.
+	 */
+	private boolean terrainPrepareFailed;
+
+	/**
 	 * The section corners of the halves recorded this frame, one aligned slot each.
 	 * <p>
 	 * <strong>It outlives the pack, and that is the point.</strong> A recorded pass binds
@@ -517,6 +524,15 @@ public final class DistantDraw extends FamilyDraw {
 			Leadlight.logger().error("Leadlight stopped drawing the far terrain into the shadow map after "
 					+ "an error, so nothing of it casts into the map for the rest of this pack", e);
 		}
+	}
+
+	/**
+	 * Whether this pack has permanently given up on drawing the far terrain, either because it
+	 * shipped neither camera program, its opaque program refused to prepare, or an error stopped
+	 * the family. False while the background worker has not finished reading the pack yet.
+	 */
+	boolean abandoned() {
+		return this.broken || this.terrainPrepareFailed || (this.read && served(false) == 0);
 	}
 
 	/** The image the far terrain left its depth in, or null when it drew nothing this frame. */
@@ -781,6 +797,10 @@ public final class DistantDraw extends FamilyDraw {
 
 		RenderPipeline pipeline = program.prepare(device, this.values.world().drawnDistantProjection());
 		if (pipeline == null) {
+			if (!element.afterDeferred()) {
+				this.terrainPrepareFailed = true;
+			}
+
 			return refuse(element, "prepare:" + element.element(), "the " + element.element()
 					+ " program refused to prepare, which it says on its own line above. That is "
 					+ "settled for as long as this pack is loaded, so the far terrain keeps Distant "
@@ -1297,6 +1317,7 @@ public final class DistantDraw extends FamilyDraw {
 		this.read = false;
 		this.drew = false;
 		this.broken = false;
+		this.terrainPrepareFailed = false;
 		this.shadowBroken = false;
 		this.opaqueSections = List.of();
 		this.waterSections = List.of();
