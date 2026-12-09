@@ -1082,9 +1082,11 @@ public final class DistantDraw extends FamilyDraw {
 		try {
 			List<Element> asked = ELEMENTS.values().stream().filter(this::wanted).toList();
 			List<PackProgram.GeometryElement> names = asked.stream().map(Element::asked).toList();
+			boolean withOffset = DhLods.hasSubBlockOffset();
 			PackProgram.Distant distant = shared != null
-					? PackProgram.loadDistant(shared, this.place, names)
-					: PackProgram.loadDistant(this.packPath, this.place, names, this.chosen, this.profile);
+					? PackProgram.loadDistant(shared, this.place, names, withOffset)
+					: PackProgram.loadDistant(this.packPath, this.place, names, this.chosen,
+							this.profile, withOffset);
 			if (distant.programs().isEmpty()) {
 				Leadlight.logger().info("{} serves nothing in {} for the far terrain, so Distant "
 						+ "Horizons keeps drawing it with its own shader", this.packPath.getFileName(),

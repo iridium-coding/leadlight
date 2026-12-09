@@ -93,11 +93,20 @@ public final class DistantVertex {
 	public static final String NORMAL = "irisNormal";
 
 	/**
-	 * The elements DH's mesh carries, in its own order. The sixth, the texture tile, is deliberately
-	 * absent: nothing here reads it, and being last it is the one element that can be left off
-	 * without moving another.
+	 * Four bytes, DH 3.4's sub-block offset: the position's fraction in 256ths of a block on x, y
+	 * and z, and a byte of flags (bit 0: signed model vertex position; bit 1: flat model pulled
+	 * toward the camera). Present in DH 3.4's 24-byte vertex layout and absent in DH 3.3's 16-byte
+	 * layout.
 	 */
-	public static final List<String> ATTRIBUTES = List.of(POSITION, META, COLOUR, MATERIAL, NORMAL);
+	public static final String OFFSET = "offsetData";
+
+	/**
+	 * The elements DH's mesh can carry across DH 3.3 and DH 3.4, in DH's own order. The texture
+	 * tile between {@link #NORMAL} and {@link #OFFSET}, and DH 3.4's trailing model UV/normal, are
+	 * omitted because nothing here reads them.
+	 */
+	public static final List<String> ATTRIBUTES =
+			List.of(POSITION, META, COLOUR, MATERIAL, NORMAL, OFFSET);
 
 	/** The two nothing may leave off: without them there is no vertex at all. */
 	private static final Set<String> ALWAYS = Set.of(POSITION, META);
@@ -116,6 +125,9 @@ public final class DistantVertex {
 	 * seam between them does not flicker.
 	 */
 	private static final String MICRO = "0.01";
+
+	/** Fraction of camera distance a DH 3.4 flat model vertex is pulled forward ({@code FLAT_MODEL_PULL}). */
+	private static final String PULL = "0.001";
 
 	private DistantVertex() {
 	}
@@ -150,7 +162,17 @@ public final class DistantVertex {
 
 	/** The whole format for a pack reading those elements: DH's order, and only what was asked for. */
 	public static List<String> carried(Set<String> reads) {
-		return ATTRIBUTES.stream().filter(reads::contains).toList();
+		return carried(reads, false);
+	}
+
+	/**
+	 * The whole format for a pack reading those elements, including DH 3.4's {@link #OFFSET}
+	 * attribute when {@code withOffset} is true.
+	 */
+	public static List<String> carried(Set<String> reads, boolean withOffset) {
+		return ATTRIBUTES.stream()
+				.filter(name -> OFFSET.equals(name) ? withOffset : reads.contains(name))
+				.toList();
 	}
 
 	/**
@@ -220,9 +242,33 @@ public final class DistantVertex {
 				? type + " " + name + ";"
 				: VertexPrologue.declaration(name, type)));
 
+		boolean hasOffset = carried.contains(OFFSET);
+		if (hasOffset) {
+			// DH 3.4 position inside the section (terrain/blaze/vert.vsh): whole block plus the
+			// sub-block offset in 256ths; model vertices (flag bit 0) store signed 16-bit coords.
+			lines.add("vec3 ofDistantPosition() {");
+			lines.add("\tvec3 at = vec3(" + POSITION + ") + vec3(" + OFFSET + ".xyz) / 256.0;");
+			lines.add("\tif ((" + OFFSET + ".w & 1u) != 0u) {");
+			lines.add("\t\tat -= vec3(greaterThan(" + POSITION + ", uvec3(32767u))) * 65536.0;");
+			lines.add("\t}");
+			lines.add("\treturn at;");
+			lines.add("}");
+		}
+
 		lines.add("void " + PROLOGUE + "() {");
-		lines.add("\tof_Vertex = vec4(vec3(" + POSITION + ") + " + SECTION_OFFSET
-				+ " + ofDistantNudge(), 1.0);");
+		if (hasOffset) {
+			lines.add("\tvec3 at = ofDistantPosition() + " + SECTION_OFFSET
+					+ " + ofDistantNudge();");
+			// Flat model vertices (flag bit 1) are pulled slightly toward the camera so they do
+			// not z-fight with the block behind them.
+			lines.add("\tif ((" + OFFSET + ".w & 2u) != 0u) {");
+			lines.add("\t\tat *= 1.0 - " + PULL + ";");
+			lines.add("\t}");
+			lines.add("\tof_Vertex = vec4(at, 1.0);");
+		} else {
+			lines.add("\tof_Vertex = vec4(vec3(" + POSITION + ") + " + SECTION_OFFSET
+					+ " + ofDistantNudge(), 1.0);");
+		}
 		// The colour DH worked out and nothing multiplied into it. DH's own stage multiplies its light
 		// map into it there and then; a pack lights its own fragment out of lmCoord, so the product
 		// would be the light applied twice. Iris hands the element alone as well.
@@ -258,6 +304,7 @@ public final class DistantVertex {
 		return switch (attribute) {
 			case POSITION -> "uvec3";
 			case COLOUR -> "vec4";
+			case OFFSET -> "uvec4";
 			// META, MATERIAL and NORMAL: an unsigned word and two unsigned bytes.
 			default -> "uint";
 		};

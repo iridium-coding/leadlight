@@ -1057,14 +1057,26 @@ public final class PackProgram {
 	 */
 	public static Distant loadDistant(Path packPath, String place, List<GeometryElement> elements,
 			Map<String, OptionValue> chosen, String profile) throws IOException {
+		return loadDistant(packPath, place, elements, chosen, profile, false);
+	}
+
+	/** The same, selecting DH 3.4's 24-byte sub-block offset layout when {@code withOffset} is true. */
+	public static Distant loadDistant(Path packPath, String place, List<GeometryElement> elements,
+			Map<String, OptionValue> chosen, String profile, boolean withOffset) throws IOException {
 		try (OpenedPack pack = OpenedPack.open(packPath, chosen, profile)) {
-			return loadDistant(pack, place, elements);
+			return loadDistant(pack, place, elements, withOffset);
 		}
 	}
 
 	/** The same, reading an opening the caller already holds. */
 	public static Distant loadDistant(OpenedPack pack, String place, List<GeometryElement> elements)
 			throws IOException {
+		return loadDistant(pack, place, elements, false);
+	}
+
+	/** The same, selecting DH 3.4's 24-byte sub-block offset layout when {@code withOffset} is true. */
+	public static Distant loadDistant(OpenedPack pack, String place, List<GeometryElement> elements,
+			boolean withOffset) throws IOException {
 		for (GeometryElement element : elements) {
 			if (element.inputs() != VertexInputs.DISTANT) {
 				throw new IllegalArgumentException("The far terrain is drawn from Distant Horizons' own "
@@ -1119,7 +1131,7 @@ public final class PackProgram {
 			return new Distant(Map.of(), List.of());
 		}
 
-		List<String> carried = DistantVertex.carried(reads);
+		List<String> carried = DistantVertex.carried(reads, withOffset);
 		Map<String, Loaded> loaded = new LinkedHashMap<>();
 		served.forEach((key, one) -> loaded.put(key, bind(source.packName(), one.path(),
 				ProgramTranslator.translate(one.units(), one.element().inputs(), carried,

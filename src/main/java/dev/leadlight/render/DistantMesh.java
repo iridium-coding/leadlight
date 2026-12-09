@@ -33,7 +33,8 @@ public final class DistantMesh {
 			DistantVertex.META, 6,
 			DistantVertex.COLOUR, 8,
 			DistantVertex.MATERIAL, 12,
-			DistantVertex.NORMAL, 13);
+			DistantVertex.NORMAL, 13,
+			DistantVertex.OFFSET, 16);
 
 	/** What each element is, which is DH's answer and no reading of ours. */
 	private static final Map<String, GpuFormat> FORMATS = Map.of(
@@ -41,16 +42,28 @@ public final class DistantMesh {
 			DistantVertex.META, GpuFormat.R16_UINT,
 			DistantVertex.COLOUR, GpuFormat.RGBA8_UNORM,
 			DistantVertex.MATERIAL, GpuFormat.R8_UINT,
-			DistantVertex.NORMAL, GpuFormat.R8_UINT);
+			DistantVertex.NORMAL, GpuFormat.R8_UINT,
+			DistantVertex.OFFSET, GpuFormat.RGBA8_UINT);
 
 	/**
-	 * Sixteen bytes: the five elements above and a texture tile at fourteen that nothing declares.
-	 * Checked against what DH's own buffers hold rather than trusted, {@code dh/DhLods} dividing a
-	 * buffer's length by the vertices DH says are in it.
+	 * Sixteen bytes, DH 3.3's {@code POS_META_COLOR_MATERIAL_NORMAL_TEXTURE}: the five elements
+	 * above and a texture tile at byte 14 that nothing declares.
 	 */
 	public static final int STRIDE = 16;
 
+	/**
+	 * Twenty-four bytes, DH 3.4's {@code POS_META_COLOR_MATERIAL_NORMAL_TEXTURE_OFFSET}: the
+	 * 16-byte layout followed by {@link DistantVertex#OFFSET} at byte 16 and 4 trailing bytes of
+	 * model UV and normal at byte 20.
+	 */
+	public static final int STRIDE_V34 = 24;
+
 	private DistantMesh() {
+	}
+
+	/** Vertex stride in bytes for the carried attribute list (24 for DH 3.4, 16 for DH 3.3). */
+	public static int stride(List<String> carried) {
+		return carried.contains(DistantVertex.OFFSET) ? STRIDE_V34 : STRIDE;
 	}
 
 	/**
@@ -63,6 +76,7 @@ public final class DistantMesh {
 		// Step rate nought, which is DH's own answer (BlazeVertexFormatBuilder) and the only one that
 		// makes sense: a step rate turns the binding into a per instance one, and there are no
 		// instances here.
+		int stride = stride(carried);
 		VertexFormat.Builder builder = VertexFormat.builder(0);
 		for (int index = 0; index < carried.size(); index++) {
 			String element = carried.get(index);
@@ -70,7 +84,7 @@ public final class DistantMesh {
 			// How far to the next element the stage declares, or to the end of the vertex for the
 			// last of them. That difference is the element's own width plus every byte DH wrote that
 			// this stage does not read.
-			int next = index + 1 < carried.size() ? OFFSETS.get(carried.get(index + 1)) : STRIDE;
+			int next = index + 1 < carried.size() ? OFFSETS.get(carried.get(index + 1)) : stride;
 			builder.addAttribute(element, next - at, FORMATS.get(element));
 		}
 
