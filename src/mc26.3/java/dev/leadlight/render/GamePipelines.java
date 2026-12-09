@@ -3,7 +3,9 @@ package dev.leadlight.render;
 import dev.leadlight.Leadlight;
 import dev.leadlight.mixin.game.RenderPipelinesAccessor;
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
@@ -96,5 +98,66 @@ public final class GamePipelines {
 		}
 
 		return built;
+	}
+
+	/**
+	 * True: Minecraft 26.3 renders most enchantment glints inline through six combined entity and
+	 * item pipelines rather than a separate {@code RenderPipelines.GLINT} pass.
+	 */
+	public static boolean inlineGlint() {
+		return true;
+	}
+
+	/** Enchanted untrimmed armour drawn with inline glint in one pass. */
+	public static RenderPipeline armorCutoutNoCullGlint() {
+		return RenderPipelines.ARMOR_CUTOUT_NO_CULL_GLINT;
+	}
+
+	/** Enchanted solid entity models (tridents, shields) drawn with inline glint in one pass. */
+	public static RenderPipeline entitySolidGlint() {
+		return RenderPipelines.ENTITY_SOLID_GLINT;
+	}
+
+	/** Enchanted cutout items drawn with inline glint in one pass. */
+	public static RenderPipeline itemCutoutGlint() {
+		return RenderPipelines.ITEM_CUTOUT_GLINT;
+	}
+
+	/** Enchanted cutout items with sheeted decal glint UV ({@code UV3}) in one pass. */
+	public static RenderPipeline itemCutoutGlintSpecial() {
+		return RenderPipelines.ITEM_CUTOUT_GLINT_SPECIAL;
+	}
+
+	/** Enchanted translucent items drawn with inline glint in one pass. */
+	public static RenderPipeline itemTranslucentGlint() {
+		return RenderPipelines.ITEM_TRANSLUCENT_GLINT;
+	}
+
+	/** Enchanted translucent items with sheeted decal glint UV ({@code UV3}) in one pass. */
+	public static RenderPipeline itemTranslucentGlintSpecial() {
+		return RenderPipelines.ITEM_TRANSLUCENT_GLINT_SPECIAL;
+	}
+
+	/** Whether this pipeline is one of Minecraft 26.3's six combined inline-glint pipelines. */
+	@SuppressWarnings("ReferenceEquality")
+	public static boolean inlineGlint(RenderPipeline pipeline) {
+		return pipeline == RenderPipelines.ARMOR_CUTOUT_NO_CULL_GLINT
+				|| pipeline == RenderPipelines.ENTITY_SOLID_GLINT
+				|| pipeline == RenderPipelines.ITEM_CUTOUT_GLINT
+				|| pipeline == RenderPipelines.ITEM_CUTOUT_GLINT_SPECIAL
+				|| pipeline == RenderPipelines.ITEM_TRANSLUCENT_GLINT
+				|| pipeline == RenderPipelines.ITEM_TRANSLUCENT_GLINT_SPECIAL;
+	}
+
+	/** Whether this pipeline binds {@code DefaultVertexFormat.ENTITY_GLINT_SPECIAL} ({@code UV3}). */
+	@SuppressWarnings("ReferenceEquality")
+	public static boolean specialGlint(RenderPipeline pipeline) {
+		return pipeline == RenderPipelines.ITEM_CUTOUT_GLINT_SPECIAL
+				|| pipeline == RenderPipelines.ITEM_TRANSLUCENT_GLINT_SPECIAL;
+	}
+
+	/** The game's {@code DefaultVertexFormat.ENTITY_GLINT_SPECIAL} format. */
+	public static VertexFormat entityGlintSpecialFormat() {
+		return DefaultVertexFormat.ENTITY_GLINT_SPECIAL;
 	}
 }

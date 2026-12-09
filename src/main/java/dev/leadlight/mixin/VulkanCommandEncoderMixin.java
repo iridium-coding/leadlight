@@ -232,15 +232,15 @@ public abstract class VulkanCommandEncoderMixin implements MipmapCommands {
 	 * next pass opens and sets its own.
 	 */
 	@Override
-	public boolean leadlight$viewport(int width, int height) {
+	public boolean leadlight$viewport(int x, int y, int width, int height) {
 		if (this.currentRenderPass == null || width <= 0 || height <= 0) {
 			return false;
 		}
 
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			VkViewport.Buffer viewport = VkViewport.calloc(1, stack)
-					.x(0.0F)
-					.y(0.0F)
+					.x(x)
+					.y(y)
 					.width(width)
 					.height(height)
 					.minDepth(0.0F)

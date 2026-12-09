@@ -2,6 +2,7 @@ package dev.leadlight.pack.target;
 
 import dev.leadlight.pack.model.TargetName;
 import dev.leadlight.pack.model.TargetSize;
+import dev.leadlight.pack.model.ViewportScale;
 import dev.leadlight.pack.model.ProgramNames;
 import dev.leadlight.pack.program.ProgramResolver;
 import dev.leadlight.pack.program.TerrainPass;
@@ -396,10 +397,12 @@ public final class ChainPlan {
 	 *                    everything in {@link #passes()} there is at least one, so nothing has to
 	 *                    pad index zero, which the command encoder refuses outright
 	 * @param size        the one size every attachment of this pass shares
+	 * @param viewport    the viewport scale from {@code scale.<program>}, or
+	 *                    {@link ViewportScale#ofFull()} for unscaled passes, {@code final}, and geometry
 	 * @param inferred    the pack named no draw buffer and colortex0 was inferred, as Iris does
 	 */
 	public record Pass(String program, List<Attachment> attachments, TargetSize size,
-			boolean inferred) {
+			ViewportScale viewport, boolean inferred) {
 
 		public Pass {
 			attachments = List.copyOf(attachments);
@@ -534,7 +537,7 @@ public final class ChainPlan {
 
 		for (String program : plan.running()) {
 			if (program.equals(FINAL)) {
-				last = new Pass(program, List.of(), TargetSize.ofScreen(), false);
+				last = new Pass(program, List.of(), TargetSize.ofScreen(), ViewportScale.ofFull(), false);
 				continue;
 			}
 
@@ -809,7 +812,8 @@ public final class ChainPlan {
 			return null;
 		}
 
-		return attachmentsOf(plan, program, writes, refusals);
+		return attachmentsOf(plan, program, writes, refusals, plan.schedule().step(program),
+				plan.viewportScale(program));
 	}
 
 	/**
@@ -838,16 +842,11 @@ public final class ChainPlan {
 				? plan.schedule().stepAfterDeferred(program)
 				: plan.schedule().step(program);
 
-		return attachmentsOf(plan, program, writes, notes, bound);
+		return attachmentsOf(plan, program, writes, notes, bound, ViewportScale.ofFull());
 	}
 
 	private static Pass attachmentsOf(TargetPlan plan, String program, List<Integer> writes,
-			List<String> problems) {
-		return attachmentsOf(plan, program, writes, problems, plan.schedule().step(program));
-	}
-
-	private static Pass attachmentsOf(TargetPlan plan, String program, List<Integer> writes,
-			List<String> problems, Optional<TargetSchedule.Bound> bound) {
+			List<String> problems, Optional<TargetSchedule.Bound> bound, ViewportScale viewport) {
 		if (writes.size() > MAX_ATTACHMENTS) {
 			problems.add(program + " writes " + writes.size() + " targets and one pass carries at "
 					+ "most " + MAX_ATTACHMENTS + ": " + writes);
@@ -888,7 +887,7 @@ public final class ChainPlan {
 			attachments.add(new Attachment(index, bound.get().write(index)));
 		}
 
-		return new Pass(program, attachments, size, plan.inferredWrites().contains(program));
+		return new Pass(program, attachments, size, viewport, plan.inferredWrites().contains(program));
 	}
 
 	private static Seed seedOf(TargetPlan plan, ProgramResolver resolver, List<String> notes) {

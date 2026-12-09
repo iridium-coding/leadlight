@@ -56,7 +56,7 @@
 	"options.leadlight.too_many_files": "Impossible d'importer plusieurs fichiers de réglages !",
 	"options.leadlight.imported_settings": "Réglages importés depuis \"%s\"",
 	"options.leadlight.failed_import": "Échec de l'import du fichier de réglages \"%s\"",
-	"options.leadlight.forced": "Forcés par vitrail/options.txt : %s",
+	"options.leadlight.forced": "Forcés par leadlight/options.txt : %s",
 	"options.leadlight.removed": "Passes que ce graphique ne peut pas construire, retirées : %s",
 	"options.leadlight.error": "%s",
 	"options.leadlight.no_pack": "Aucun pack de shaders n'est chargé",

@@ -22,7 +22,7 @@ import java.nio.file.Files;
  * that machine needs a way to answer the question in one launch rather than in a build.
  * <p>
  * So: a file {@code leadlight/full-pass-barrier} in the game directory, or
- * {@code -Dvitrail.fullPassBarrier=true} where somebody has a launcher to type it in. Either puts
+ * {@code -Dleadlight.fullPassBarrier=true} where somebody has a launcher to type it in. Either puts
  * the game's own wait back on both roads where this engine traded one away: the close of a pass of
  * ours, and the mip chain, whose blits are ordered by transfer barriers and a named tail instead.
  * It is slower and it cannot be the cause of anything, so an image that comes right with it names
@@ -80,7 +80,7 @@ public final class PassBarrier {
 
 		announced = true;
 		Leadlight.logger().warn("Every render pass closes on the game's full memory barrier, asked "
-				+ "for by leadlight/{} or by -Dvitrail.fullPassBarrier. The image is the safe one and "
+				+ "for by leadlight/{} or by -Dleadlight.fullPassBarrier. The image is the safe one and "
 				+ "the frame is slower; remove it to go back to the narrow wait", ARM_FILE);
 	}
 }

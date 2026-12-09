@@ -228,6 +228,13 @@ public final class LegacyGlsl {
 	public static final String OVERLAY_SAMPLER = "ofOverlay";
 
 	/**
+	 * The enchantment glint texture sampled by {@code mc_sampleGlint()} on Minecraft 26.3's
+	 * combined inline-glint pipelines. Matches Iris's uniform name ({@code GlintTransformer}) so
+	 * packs declaring {@code uniform sampler2D glintTexture} directly bind the same image.
+	 */
+	public static final String GLINT_SAMPLER = "glintTexture";
+
+	/**
 	 * The model view the game prepared that draw with, which is the second member of its block that
 	 * anything here reads and the one place a per draw answer is not optional.
 	 * <p>
@@ -587,6 +594,15 @@ public final class LegacyGlsl {
 	 */
 	public static boolean readsDrawModelView(String program) {
 		return ProgramFallbacks.chain(program).stream().anyMatch(CAMERA_DRAW_ROOTS::contains);
+	}
+
+	/**
+	 * Whether the pass this program is wanted for draws into the shadow map rather than the camera's
+	 * picture, which is the two shadow geometry roots ({@code shadow_entities} and
+	 * {@code shadow_block}).
+	 */
+	public static boolean drawsFromLight(String program) {
+		return ProgramFallbacks.chain(program).stream().anyMatch(LIGHT_DRAW_ROOTS::contains);
 	}
 
 	/**

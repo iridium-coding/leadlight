@@ -1,6 +1,7 @@
 package dev.leadlight.render;
 
 import dev.leadlight.mixin.access.GpuDeviceAccessor;
+import dev.leadlight.mixin.access.RenderPipelineAccessor;
 
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.pipeline.BindGroupLayout;
@@ -17,6 +18,7 @@ import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderPassDescriptor;
 import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.resources.Identifier;
 
 import org.jspecify.annotations.Nullable;
@@ -175,6 +177,25 @@ public final class GraphicsApi {
 		return ((GpuDeviceAccessor) device).leadlight$backend() instanceof StalePipelines stale
 				? stale.leadlight$dropEntityPipelines()
 				: null;
+	}
+
+	/**
+	 * The vertex format a pipeline declares at one buffer binding, read off its raw field rather
+	 * than {@code getVertexFormatBinding}, which {@code RenderPipelineMixin} rewrites while
+	 * {@link EntityMesh#carrying()} is true. Falls back to the getter outside a mixin runtime so
+	 * unit tests observe the same declared format.
+	 */
+	public static @Nullable VertexFormat declaredVertexFormat(RenderPipeline pipeline,
+			int bindingIndex) {
+		if (pipeline instanceof RenderPipelineAccessor accessor) {
+			@Nullable VertexFormat[] declared = accessor.leadlight$declaredFormats();
+
+			return declared != null && bindingIndex >= 0 && bindingIndex < declared.length
+					? declared[bindingIndex]
+					: null;
+		}
+
+		return pipeline.getVertexFormatBinding(bindingIndex);
 	}
 
 	/**

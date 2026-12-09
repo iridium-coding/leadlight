@@ -47,7 +47,8 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 		boolean distantPrologue, boolean entityWrapped, boolean linesWrapped,
 		boolean alphaEpilogue, boolean covers,
 		boolean wrapsFragment, boolean ordered, boolean namesFragDepth, boolean makesOverlayColour,
-		boolean coreProfile) {
+		boolean coreProfile, boolean inlineGlintActive, boolean makesGlintCoord,
+		boolean usesHasGlint, boolean usesSampleGlint) {
 
 	private static final String VERSION = "#version 460 core";
 
@@ -151,8 +152,9 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 				}
 				case TERRAIN, TERRAIN_SEPARATE_AO -> lines.addAll(SodiumVertex.prologue(this.bound,
 						this.used, this.synthesized, this.inputs.separateAo()));
-				case ENTITY, ENTITY_FULLBRIGHT -> lines.addAll(
-						EntityVertex.prologue(this.used, this.synthesized, this.inputs.fullbright()));
+				case ENTITY, ENTITY_FULLBRIGHT, ENTITY_GLINT, ENTITY_GLINT_SPECIAL -> lines.addAll(
+						EntityVertex.prologue(this.used, this.synthesized, this.inputs.fullbright(),
+								this.inputs.specialGlint()));
 				case GLINT -> lines.addAll(GlintVertex.prologue(this.used, this.synthesized));
 				case CRUMBLING -> lines.addAll(CrumblingVertex.prologue(this.used, this.synthesized));
 				case MOVING_BLOCK -> lines.addAll(
@@ -366,6 +368,28 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 			}
 		}
 
+		// Inline enchantment glint coordinate carried from vertex to fragment on Minecraft 26.3's
+		// combined glint pipelines when a stage samples mc_sampleGlint().
+		if (varyings.contains(GlslTranslator.GLINT_COORD)) {
+			lines.add((this.stage == ProgramStage.VERTEX ? "out" : "in") + " vec2 "
+					+ GlslTranslator.GLINT_COORD + ";");
+		}
+
+		// Iris 26.3 inline glint intrinsics, emitted only when referenced on live lines so packs
+		// that do not opt into IRIS_INLINE_GLINT pay zero extra declarations.
+		if (this.usesHasGlint) {
+			lines.add("bool " + GlslTranslator.MC_HAS_GLINT + "() { return "
+					+ (this.inlineGlintActive ? "true" : "false") + "; }");
+		}
+
+		if (this.usesSampleGlint) {
+			lines.add(this.inlineGlintActive
+					? "vec3 " + GlslTranslator.MC_SAMPLE_GLINT + "() { return "
+							+ LegacyGlsl.GLINT_ALPHA + " * texture(" + LegacyGlsl.GLINT_SAMPLER
+							+ ", " + GlslTranslator.GLINT_COORD + ").rgb; }"
+					: "vec3 " + GlslTranslator.MC_SAMPLE_GLINT + "() { return vec3(0.0); }");
+		}
+
 		for (SplitMatrix split : this.splits.matrices()) {
 			lines.add(split.matrixType() + " " + split.name() + ";");
 			String storage = split.input() ? "in" : "out";
@@ -517,6 +541,7 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 				+ (this.terrainPrologue ? SodiumVertex.PROLOGUE + "(); " : "")
 				+ (this.distantPrologue ? DistantVertex.PROLOGUE + "(); " : "")
 				+ overlayPrologue()
+				+ glintPrologue()
 				+ identifierPrologue(varyings)
 				+ (wrapsFragment() ? GlslTranslator.ORDER_OUTPUTS + "(); " : "")
 				+ coveragePrologue()
@@ -618,6 +643,22 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 				+ OVERLAY_TEXEL + ".a); "
 				+ GlslTranslator.ENTITY_COLOR + ".rgb *= float(" + GlslTranslator.ENTITY_COLOR
 				+ ".a != 0.0); ";
+	}
+
+	/**
+	 * Computes the scrolling glint texture coordinate from {@code DynamicTransforms.TextureMat}
+	 * and either {@code UV3} ({@code ENTITY_GLINT_SPECIAL}) or {@code UV0}, ahead of the pack's
+	 * own body. Mirrors Minecraft 26.3's {@code entity.vsh}/{@code item.vsh} and Iris's
+	 * {@code GlintTransformer}.
+	 */
+	private String glintPrologue() {
+		if (!this.makesGlintCoord) {
+			return "";
+		}
+
+		String uv = this.inputs.specialGlint() ? "UV3" : "UV0";
+		return GlslTranslator.GLINT_COORD + " = (" + LegacyGlsl.GAME_TEXTURE_MATRIX
+				+ " * vec4(" + uv + ", 0.0, 1.0)).xy; ";
 	}
 
 	/**

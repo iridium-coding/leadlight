@@ -300,7 +300,7 @@ public final class GraphicsApi {
 	/**
 	 * Empties the engine's pipelines where the game empties its own, at the instant a resource
 	 * reload replaces the game's pipeline cache. The live pack's pipelines are carried over unless
-	 * {@code -Dvitrail.keepPackAcrossReload=false} says otherwise; the engine's own, which carry no
+	 * {@code -Dleadlight.keepPackAcrossReload=false} says otherwise; the engine's own, which carry no
 	 * load, go every time and are compiled again by the next frame that wants them, as on 26.2.
 	 */
 	public static void purge() {
@@ -519,13 +519,33 @@ public final class GraphicsApi {
 
 		for (VertexFormat format : ((RenderPipelineAccessor) pipeline).leadlight$declaredFormats()) {
 			@SuppressWarnings("ReferenceEquality")
-			boolean entity = format == DefaultVertexFormat.ENTITY;
+			boolean entity = format == DefaultVertexFormat.ENTITY
+					|| format == DefaultVertexFormat.ENTITY_GLINT_SPECIAL;
 			if (entity) {
 				return true;
 			}
 		}
 
 		return false;
+	}
+
+	/**
+	 * The vertex format a pipeline declares at one buffer binding, read off its raw field rather
+	 * than {@code getVertexFormatBinding}, which {@code RenderPipelineMixin} rewrites while
+	 * {@link EntityMesh#carrying()} is true. Falls back to the getter outside a mixin runtime so
+	 * unit tests observe the same declared format.
+	 */
+	public static @Nullable VertexFormat declaredVertexFormat(RenderPipeline pipeline,
+			int bindingIndex) {
+		if (pipeline instanceof RenderPipelineAccessor accessor) {
+			List<@Nullable VertexFormat> declared = accessor.leadlight$declaredFormats();
+
+			return declared != null && bindingIndex >= 0 && bindingIndex < declared.size()
+					? declared.get(bindingIndex)
+					: null;
+		}
+
+		return pipeline.getVertexFormatBinding(bindingIndex);
 	}
 
 	/**

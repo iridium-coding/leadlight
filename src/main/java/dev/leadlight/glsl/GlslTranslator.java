@@ -164,6 +164,19 @@ public final class GlslTranslator {
 	static final String OVERLAY = LegacyGlsl.OVERLAY_SAMPLER;
 
 	/**
+	 * The varying carrying the transformed glint texture coordinate from the vertex stage to the
+	 * fragment stage on Minecraft 26.3's combined inline-glint pipelines.
+	 */
+	static final String GLINT_COORD = "ofGlintCoord";
+
+	/** The enchantment glint texture sampled by {@link #MC_SAMPLE_GLINT}. */
+	static final String GLINT_SAMPLER = LegacyGlsl.GLINT_SAMPLER;
+
+	/** Iris 26.3's inline glint intrinsics, gated in packs behind {@code IRIS_INLINE_GLINT}. */
+	static final String MC_HAS_GLINT = "mc_hasGlint";
+	static final String MC_SAMPLE_GLINT = "mc_sampleGlint";
+
+	/**
 	 * How many outputs a fragment stage may declare. Not OptiFine's sixteen colour targets, which
 	 * is the other question: a pipeline in 26.2 carries eight colour target states and no more,
 	 * {@code ColorTargetState.MAX_COLOR_TARGETS}, and its builder holds them in an array of that
@@ -662,6 +675,13 @@ public final class GlslTranslator {
 	/** Whether this stage really makes the overlay colour, which only the whole program can say. */
 	private boolean makesOverlayColour;
 
+	/** Whether this vertex stage computes {@link #GLINT_COORD} for an inline-glint program. */
+	private boolean makesGlintCoord;
+
+	/** Whether this stage references {@link #MC_HAS_GLINT} or {@link #MC_SAMPLE_GLINT} on live lines. */
+	private boolean usesHasGlint;
+	private boolean usesSampleGlint;
+
 	/** Whether the mask was really given a rank of its own. {@link #planCoverage} says when it is not. */
 	private boolean covers;
 
@@ -916,6 +936,8 @@ public final class GlslTranslator {
 		collectVaryings();
 
 		this.used = usedNames();
+		this.usesHasGlint = usesLive(MC_HAS_GLINT);
+		this.usesSampleGlint = usesLive(MC_SAMPLE_GLINT);
 		this.declaredAfter = declaredUnderAType();
 		// Once per unit and only here, after the goldberg rewrite has taken its own sites back off.
 		// The families translate on a worker while the chain is already read, so a counter each of
@@ -1021,6 +1043,10 @@ public final class GlslTranslator {
 				}
 			}
 
+			if (this.translator.inlineGlintActive() && this.translator.usesSampleGlint) {
+				named.add(GLINT_COORD);
+			}
+
 			return Set.copyOf(named);
 		}
 
@@ -1049,6 +1075,26 @@ public final class GlslTranslator {
 			if (this.translator.entityWrapped && varyings.contains(ENTITY_COLOR)) {
 				this.translator.makesOverlayColour = true;
 				this.translator.samplers.put(OVERLAY, SAMPLER_2D + " " + OVERLAY);
+			}
+		}
+
+		/**
+		 * Wires the glint sampler and vertex glint coordinate when an inline-glint program calls
+		 * {@code mc_sampleGlint()}, mirroring {@link #makesOverlayColour}.
+		 */
+		public void makesGlintCoord(Set<String> varyings) {
+			if (!this.translator.inlineGlintActive()) {
+				return;
+			}
+
+			if (this.translator.usesSampleGlint) {
+				this.translator.samplers.putIfAbsent(GLINT_SAMPLER,
+						SAMPLER_2D + " " + GLINT_SAMPLER);
+			}
+
+			if (this.translator.entityWrapped && varyings.contains(GLINT_COORD)) {
+				this.translator.makesGlintCoord = true;
+				this.translator.gameTextureMatrix++;
 			}
 		}
 
@@ -1248,7 +1294,8 @@ public final class GlslTranslator {
 		// gbuffers_textured serves a glint under this constant and a sky pass under another. Each
 		// stage adds what it names and the union hands both to both, the block being the program's
 		// rather than the stage's.
-		if (this.inputs == VertexInputs.GLINT && this.used.contains("of_Color")) {
+		if ((this.inputs == VertexInputs.GLINT && this.used.contains("of_Color"))
+				|| (inlineGlintActive() && this.usesSampleGlint)) {
 			block.add(TranslatedUnit.Uniform.of(LegacyGlsl.GLINT_ALPHA,
 					"float " + LegacyGlsl.GLINT_ALPHA));
 		}
@@ -2408,8 +2455,12 @@ public final class GlslTranslator {
 				continue;
 			}
 
+			// On Minecraft 26.3's combined inline-glint pipelines, DynamicTransforms.TextureMat
+			// carries the scrolling glint matrix rather than the base albedo's transform, so pack
+			// reads of gl_TextureMatrix[0] must stay identity (of_TextureMatrix[0]); only the
+			// injected glint coordinate reads of_GameTextureMatrix.
 			if (name.equals("gl_TextureMatrix") && LegacyGlsl.bindsGameTransforms(this.program)
-					&& rewriteGameTextureMatrix(index)) {
+					&& !this.inputs.inlineGlint() && rewriteGameTextureMatrix(index)) {
 				continue;
 			}
 
@@ -5950,7 +6001,44 @@ public final class GlslTranslator {
 				this.packBuiltinCalls, this.mainWrapped, this.depthEpilogue, this.terrainPrologue,
 				this.distantPrologue, this.entityWrapped, this.linesWrapped, this.alphaEpilogue, this.covers,
 				wrapsFragment(), this.ordered, this.namesFragDepth, this.makesOverlayColour,
-				this.coreProfile);
+				this.coreProfile, inlineGlintActive(), this.makesGlintCoord,
+				this.usesHasGlint, this.usesSampleGlint);
+	}
+
+	/**
+	 * Whether {@code mc_hasGlint()} and {@code mc_sampleGlint()} should evaluate as live inline
+	 * glint: true on combined glint contracts drawn from the camera, false on shadow passes and
+	 * non-glint geometry.
+	 */
+	private boolean inlineGlintActive() {
+		return this.inputs.inlineGlint() && !LegacyGlsl.drawsFromLight(this.program);
+	}
+
+	/** Whether {@code name} appears as a live identifier token outside macros and opaque directives. */
+	private boolean usesLive(String name) {
+		if (this.packMacros.contains(name)) {
+			return false;
+		}
+
+		int[] lines = this.tokens.lineNumbers();
+		for (int index = 0; index < this.tokens.size(); index++) {
+			Token token = this.tokens.get(index);
+			if (token.kind() != Kind.IDENTIFIER || !token.text().equals(name)) {
+				continue;
+			}
+
+			String directive = token.directive();
+			if (directive != null
+					&& (LegacyGlsl.OPAQUE_DIRECTIVES.contains(directive) || token.macroName())) {
+				continue;
+			}
+
+			if (this.unit.isLive(lines[index])) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -6015,6 +6103,10 @@ public final class GlslTranslator {
 					sampled.add(name);
 				}
 			}
+		}
+
+		if (inlineGlintActive() && this.usesSampleGlint && this.samplers.containsKey(GLINT_SAMPLER)) {
+			sampled.add(GLINT_SAMPLER);
 		}
 
 		return sampled;

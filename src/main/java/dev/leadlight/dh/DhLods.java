@@ -18,7 +18,11 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * Distant Horizons' own LOD geometry, taken where that mod hands it to its renderer.
@@ -50,11 +54,19 @@ import java.util.List;
  */
 public final class DhLods {
 
-	/** The interface with the one method, and the one thing this class stands in for. */
-	private static final String TERRAIN_RENDERER =
+	/** DH 3.4+ terrain renderer interface served from {@code BlazeDhRenderApiDefinition}. */
+	private static final String TERRAIN_RENDERER_V34 = "com.seibel.distanthorizons.api.interfaces."
+			+ "render.renderDef.IDhApiTerrainRenderer";
+
+	/** DH 3.2/3.3 terrain renderer interface held in {@code LodRenderer.terrainRenderer}. */
+	private static final String TERRAIN_RENDERER_V33 =
 			"com.seibel.distanthorizons.core.wrapperInterfaces.render.renderPass.IDhTerrainRenderer";
 
-	/** The renderer that reads that interface out of the injector, once, and keeps it in a field. */
+	/** DH 3.4+ read-only list interface passed to {@code IDhApiTerrainRenderer.render}. */
+	private static final String READ_ONLY_LIST =
+			"com.seibel.distanthorizons.api.objects.util.IDhApiReadOnlyList";
+
+	/** The renderer that reads DH 3.2/3.3's interface out of the injector and keeps it in a field. */
 	private static final String LOD_RENDERER =
 			"com.seibel.distanthorizons.core.render.renderer.LodRenderer";
 
@@ -80,6 +92,42 @@ public final class DhLods {
 	/** Where DH publishes what is only there once it has started, its proxy and its config alike. */
 	private static final String DELAYED = "com.seibel.distanthorizons.api.DhApi$Delayed";
 
+	/** Optional DH post-pass interfaces and config classes (DH 3.2/3.3 and DH 3.4+ Blaze builds). */
+	private static final String META_RENDERER_V34 =
+			"com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiMetaRenderer";
+	private static final String FAR_FADE_RENDERER_V34 =
+			"com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiFarFadeRenderer";
+	private static final String RENDER_PARAM_V34 =
+			"com.seibel.distanthorizons.core.render.RenderParam";
+	private static final String GENERIC_VBO_STATE_V34 = "com.seibel.distanthorizons.api.interfaces."
+			+ "render.renderDef.objects.IDhApiGenericObjectVertexBufferContainer$EState";
+	private static final String META_RENDERER =
+			"com.seibel.distanthorizons.core.wrapperInterfaces.render.renderPass.IDhMetaRenderer";
+	private static final String FAR_FADE_RENDERER =
+			"com.seibel.distanthorizons.core.wrapperInterfaces.render.renderPass.IDhFarFadeRenderer";
+	private static final String RENDER_PARAMS =
+			"com.seibel.distanthorizons.core.render.RenderParams";
+	private static final String GENERIC_RENDERER =
+			"com.seibel.distanthorizons.common.render.blaze.BlazeDhGenericObjectRenderer";
+	private static final String BOX_GROUP =
+			"com.seibel.distanthorizons.core.render.renderer.RenderableBoxGroup";
+	private static final String GENERIC_VBO = "com.seibel.distanthorizons.common.render.blaze."
+			+ "objects.BlazeGenericObjectVertexContainer";
+	private static final String GENERIC_VBO_STATE = "com.seibel.distanthorizons.core."
+			+ "wrapperInterfaces.render.objects.IDhGenericObjectVertexBufferContainer$EState";
+	private static final String CONFIG_GRAPHICS =
+			"com.seibel.distanthorizons.core.config.Config$Client$Advanced$Graphics";
+	private static final String CONFIG_QUALITY =
+			"com.seibel.distanthorizons.core.config.Config$Client$Advanced$Graphics$Quality";
+	private static final String CONFIG_GENERIC =
+			"com.seibel.distanthorizons.core.config.Config$Client$Advanced$Graphics$GenericRendering";
+	private static final String CONFIG_DEBUG_WIREFRAME =
+			"com.seibel.distanthorizons.core.config.Config$Client$Advanced$Debugging$DebugWireframe";
+	private static final String CONFIG_POSITION_FINDER =
+			"com.seibel.distanthorizons.core.config.Config$Client$Advanced$Debugging$PositionFinder";
+	private static final String FADE_MODE =
+			"com.seibel.distanthorizons.api.enums.config.EDhApiMcRenderingFadeMode";
+
 	/** The two DH post passes this engine holds off, and the answer of a config not published yet. */
 	private static final int SWITCHES = 2;
 	private static final int UNREACHED = -1;
@@ -97,12 +145,114 @@ public final class DhLods {
 	private static volatile boolean usable;
 
 	/**
+	 * Lightweight classpath probe for DH 3.4+'s 24-byte vertex layout, kept separate from
+	 * {@link #resolved} so pack warmup can select the right format without initializing DH classes.
+	 */
+	private static volatile Boolean v34Detected;
+
+	/** True when {@link #resolve()} bound DH 3.4+'s {@code IDhApiTerrainRenderer} path. */
+	private static volatile boolean v34;
+
+	/** Active takeover flag read by {@code DhTerrainRendererMixin} under DH 3.4+. */
+	private static volatile boolean taken;
+
+	/**
+	 * Whether DH 3.4's {@code OPAQUE} pass was drawn by the pack this frame, so the paired
+	 * {@code OPAQUE_WITHOUT_SSAO} pass either skips or falls back in lockstep.
+	 */
+	private static boolean opaqueTaken;
+
+	/** Logged once per session when {@link #fixMetalRenderingApi} corrects DH's backend enum. */
+	private static volatile boolean apiFixLogged;
+
+	/** Draw callback seam, defaulted to {@link DistantDraw#draw} and overridable in unit tests. */
+	@FunctionalInterface
+	interface DrawSink {
+		boolean draw(boolean opaque, List<Section> sections);
+	}
+
+	private static DrawSink drawSink = DistantDraw::draw;
+
+	/**
 	 * Whether DH's far terrain is currently taken out of it. False before {@link #install} first
 	 * resolves, and dropped for good when DH stops cooperating mid-session: once it falls it
 	 * never comes back up.
 	 */
 	public static boolean usable() {
 		return usable;
+	}
+
+	/**
+	 * Whether DH 3.4+'s 24-byte vertex layout (carrying sub-block {@code offsetData}) is present on
+	 * the classpath. Uses {@code initialize = false} so main-menu warmup never triggers DH static
+	 * initialization.
+	 */
+	public static boolean hasSubBlockOffset() {
+		Boolean cached = v34Detected;
+		if (cached != null) {
+			return cached;
+		}
+
+		boolean detected;
+		try {
+			Class.forName(TERRAIN_RENDERER_V34, false, DhLods.class.getClassLoader());
+			detected = true;
+		} catch (ClassNotFoundException | LinkageError e) {
+			detected = false;
+		}
+		v34Detected = detected;
+		return detected;
+	}
+
+	/** Fast check for {@link dev.leadlight.mixin.dh.DhRenderingApiMixin}. */
+	public static boolean isVulkanApi(Object current) {
+		return current instanceof Enum<?> api && "VULKAN".equals(api.name());
+	}
+
+	/**
+	 * Corrects DH's rendering API enum to {@code VULKAN} when running on Metal (both DH 3.3 and
+	 * DH 3.4, including under Metallum 0.0.25's overly broad {@code equalsIgnoreCase} redirect) and
+	 * updates {@code MinecraftRenderWrapper.renderApi} so cached reads agree.
+	 */
+	@SuppressWarnings({ "unchecked", "rawtypes" })
+	public static Object fixMetalRenderingApi(Object wrapper, Object current) {
+		if (!(current instanceof Enum<?> api) || "VULKAN".equals(api.name())) {
+			return current;
+		}
+
+		Object vulkan;
+		try {
+			vulkan = Enum.valueOf((Class<? extends Enum>) api.getDeclaringClass(), "VULKAN");
+		} catch (IllegalArgumentException e) {
+			return current;
+		}
+
+		if (wrapper != null) {
+			updateCachedRenderApi(wrapper, vulkan);
+		}
+		if (!apiFixLogged) {
+			apiFixLogged = true;
+			Leadlight.logger().info("Distant Horizons' rendering API corrected from {} to VULKAN "
+					+ "on Metal", api.name());
+		}
+		return vulkan;
+	}
+
+	private static void updateCachedRenderApi(Object wrapper, Object vulkan) {
+		for (Class<?> type = wrapper.getClass(); type != null; type = type.getSuperclass()) {
+			try {
+				Field field = type.getDeclaredField("renderApi");
+				if (field.getType().isInstance(vulkan)) {
+					field.setAccessible(true);
+					field.set(wrapper, vulkan);
+				}
+				return;
+			} catch (NoSuchFieldException ignored) {
+				// Walk up superclass chain.
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				return;
+			}
+		}
 	}
 
 	/** The road to DH's own switch that moves its water half behind the deferred stage. */
@@ -124,6 +274,20 @@ public final class DhLods {
 	private static boolean mutable = true;
 
 	/**
+	 * Optional DH 3.3+ post-pass config entries ({@code enableAntiAliasing} and
+	 * {@code vanillaFadeMode}) that are not exposed on {@code IDhApiGraphicsConfig} but expose DH's
+	 * own non-destructive {@code setApiValue} override slot. Resolved once; null on DH 3.2.
+	 */
+	private static boolean extraResolved;
+	private static boolean extraMutable = true;
+	private static boolean extraMuted;
+	private static boolean aaMuted;
+	private static boolean vanillaFadeMuted;
+	private static Object aaConfigEntry;
+	private static Object vanillaFadeConfigEntry;
+	private static Object vanillaFadeNone;
+
+	/**
 	 * Whether DH's own clouds are held off for the pack being drawn, which is the one thing
 	 * {@link #clouds} may hand back. Reached and not taken: a switch DH refused is still one asked
 	 * once rather than every frame.
@@ -139,12 +303,42 @@ public final class DhLods {
 	/** What stands in its place, kept so that a frame can tell whether it is still standing. */
 	private static Object substitute;
 
+	/**
+	 * Optional post-pass proxies for {@code LodRenderer.metaRenderer} and (when present on DH 3.3+)
+	 * {@code LodRenderer.farFadeRenderer}, kept coupled by {@link #postGate} so {@code farFade} is
+	 * never skipped on a frame where {@code copyToMcTexture} still runs.
+	 */
+	private static boolean postProxiesUsable = true;
+	private static boolean postProxiesReported;
+	private static Field metaRendererField;
+	private static Object originalMeta;
+	private static Object metaSubstitute;
+	private static Field farFadeRendererField;
+	private static Object originalFarFade;
+	private static Object farFadeSubstitute;
+	private static final PostGate postGate = new PostGate();
+	private static PostCheck postCheck = PostCheck.CONSERVATIVE;
+
 	private static Object lodRenderer;
 	private static Field rendererField;
 
+	// DH 3.2/3.3 container fields and DhBlockPos getters.
 	private static Field opaqueBuffersField;
 	private static Field translucentBuffersField;
 	private static Field cornerField;
+	private static Method cornerXMethod;
+	private static Method cornerYMethod;
+	private static Method cornerZMethod;
+
+	// DH 3.4+ container getters and DhApiVec3i public fields.
+	private static Method opaqueBuffersMethod;
+	private static Method withoutSsaoBuffersMethod;
+	private static Method translucentBuffersMethod;
+	private static Method cornerMethod;
+	private static Field cornerXField;
+	private static Field cornerYField;
+	private static Field cornerZField;
+
 	private static Field vertexBufferField;
 	private static Method indexBufferMethod;
 	private static Field indexCountField;
@@ -168,10 +362,6 @@ public final class DhLods {
 	 * objects a section a half removed and nothing else moved.
 	 */
 	private static MethodHandle setGet;
-
-	private static Method cornerX;
-	private static Method cornerY;
-	private static Method cornerZ;
 
 	/** Said once a session, of the first pass that came through here carrying anything. */
 	private static boolean reported;
@@ -268,13 +458,13 @@ public final class DhLods {
 		}
 
 		// Nothing of DH's held across a frame DH did not draw, for the reason the drawn field
-		// gives. This line stands between the two halves of a frame rather than after both, that
-		// being where the game calls this engine back, so a DH that goes quiet is let go of on the
-		// second frame after rather than the first; what it cannot do is hold on for the session.
+		// gives. Called at the head of the level frame, so a DH that goes quiet is let go of on
+		// the next frame rather than held for the session.
 		if (!drawn) {
 			forget();
 		}
 		drawn = false;
+		postGate.onClear();
 
 		try {
 			// Thrown BEFORE the substitution and required rather than best effort: without it DH
@@ -289,22 +479,31 @@ public final class DhLods {
 				return;
 			}
 
-			Object standing = rendererField.get(lodRenderer);
-			if (standing != substitute) {
-				// Null while DH has not bound its renderers yet, which is every frame before the
-				// first one it draws. Keeping null would lose DH's own renderer for good, so the
-				// substitution waits for something to fall back on.
-				if (standing == null) {
-					return;
+			if (v34) {
+				// DH 3.4 asks BlazeDhRenderApiDefinition for its terrain, meta, and far-fade
+				// singletons on every pass, and DhTerrainRendererMixin returns our substitutes
+				// while this flag is set.
+				taken = true;
+			} else {
+				Object standing = rendererField.get(lodRenderer);
+				if (standing != substitute) {
+					// Null while DH has not bound its renderers yet, which is every frame before
+					// the first one it draws. Keeping null would lose DH's own renderer for good,
+					// so the substitution waits for something to fall back on.
+					if (standing == null) {
+						return;
+					}
+
+					original = standing;
+					rendererField.set(lodRenderer, substitute);
 				}
 
-				original = standing;
-				rendererField.set(lodRenderer, substitute);
+				// Optional post-pass proxies and config holds run after the terrain substitution
+				// and never instead of it: what they hold off is a cost, so a road that cannot be
+				// walked leaves the far terrain served all the same.
+				installPostProxies();
 			}
 
-			// After the substitution and never instead of it: what it holds off is a cost, so a
-			// road to it that cannot be walked leaves the far terrain served all the same. Says so
-			// itself and throws nothing back here.
 			mute();
 		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
 			usable = false;
@@ -314,15 +513,63 @@ public final class DhLods {
 	}
 
 	/**
+	 * Installs the optional proxies on {@code LodRenderer.metaRenderer} and (on DH 3.3+)
+	 * {@code LodRenderer.farFadeRenderer} so empty DH post passes are skipped while this engine
+	 * draws the far terrain.
+	 * <p>
+	 * {@code farFadeRenderer} is only proxied while {@code metaRenderer} is also proxied, because
+	 * DH 3.3's {@code copyToMcTexture} copies {@code dhColorTexture} over Minecraft's main target
+	 * unconditionally and relies on {@code farFadeRenderer} having blended Minecraft's sky into it
+	 * first: skipping one without the other would overwrite the sky.
+	 */
+	private static void installPostProxies() {
+		if (!postProxiesUsable || metaRendererField == null) {
+			return;
+		}
+
+		try {
+			Object standingMeta = metaRendererField.get(lodRenderer);
+			if (standingMeta == null) {
+				return;
+			}
+
+			if (standingMeta != metaSubstitute) {
+				originalMeta = standingMeta;
+				metaRendererField.set(lodRenderer, metaSubstitute);
+			}
+
+			if (farFadeRendererField != null && originalMeta != null
+					&& metaRendererField.get(lodRenderer) == metaSubstitute) {
+				Object standingFarFade = farFadeRendererField.get(lodRenderer);
+				if (standingFarFade != null && standingFarFade != farFadeSubstitute) {
+					originalFarFade = standingFarFade;
+					farFadeRendererField.set(lodRenderer, farFadeSubstitute);
+				}
+			}
+
+			if (!postProxiesReported && originalMeta != null) {
+				postProxiesReported = true;
+				Leadlight.logger().info(originalFarFade != null
+						? "Distant Horizons' far-fade and apply passes are gated while this engine "
+								+ "draws the far terrain"
+						: "Distant Horizons' apply pass is gated while this engine draws the far "
+								+ "terrain");
+			}
+		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+			restorePostProxies();
+			postProxiesUsable = false;
+			Leadlight.logger().info("Distant Horizons' post-pass renderers could not be gated, so "
+					+ "they keep running normally: {}", e.toString());
+		}
+	}
+
+	/**
 	 * Throws DH's own switch that moves its water half behind the deferred stage, where this
 	 * engine's model of the frame expects it.
 	 * <p>
-	 * The frame it lands on pays one artefact, and it is accepted rather than mended: DH's first
-	 * pass of that frame already ran with the switch off, water included, and its deferred entry
-	 * then reads the switch on and draws the water again, so the far water is blended twice for
-	 * that one frame. It is the same class of cost as the takeover itself landing on the next
-	 * frame, once per session, and mending it would mean holding the whole takeover for a frame
-	 * boundary nothing else needs.
+	 * Called from {@link #install} at the head of the level frame ({@code EngineStages.frameGraphSetup}),
+	 * ahead of DH's opaque pass, so both halves land in the right order from the first frame of a
+	 * load without double-blending water.
 	 *
 	 * @return whether the switch is thrown, false while DH has not published its proxy yet
 	 */
@@ -341,71 +588,171 @@ public final class DhLods {
 	}
 
 	/**
-	 * Holds off the two passes DH draws over its own image once the terrain is down, neither of
-	 * which anything downstream of here reads.
+	 * Holds off the post passes DH draws over its own image once the terrain is down, none of which
+	 * anything downstream of here reads while this engine draws the far terrain.
 	 * <p>
-	 * DH's third one, the apply, is already harmless for the reason {@code render/DistantDraw}
-	 * gives: nothing of this engine lands in DH's colour or depth, so its apply shader finds the
-	 * depth image as it cleared it and discards the whole screen. Its ambient occlusion and its fog
-	 * are not harmless, they are paid: three full screen passes over that same image between them,
-	 * the occlusion taking a second one to blur and apply itself
-	 * ({@code common/render/blaze/postProcessing/BlazeDhSsaoRenderer.java:113-117}), and both are on
-	 * by default ({@code core/config/Config.java:127} and {@code :447}), so an install that changed
-	 * nothing pays for three screens of work a frame that are thrown away one pass later. Iris
-	 * holds off the same two, through the same published config, at
-	 * {@code compat/dh/LodRendererEvents.java:274-275}, and clears them again at {@code :281-282}.
+	 * Through DH's published API config, this holds off ambient occlusion ({@code SsaoRenderer} +
+	 * {@code ssao_apply_to_dh}) and DH fog ({@code FogRenderer}), matching Iris
+	 * ({@code compat/dh/LodRendererEvents.java:274-275} and {@code :281-282}). On DH 3.3+,
+	 * {@link #muteExtra} additionally holds off anti-aliasing ({@code TaaRenderer} +
+	 * {@code SharpenRenderer}) and vanilla fade ({@code VanillaFadeRenderer} + copy) through DH's
+	 * own non-destructive {@code ConfigEntry.setApiValue} slot, while {@link #installPostProxies}
+	 * gates {@code farFadeRenderer} and {@code metaRenderer.copyToMcTexture} per frame whenever DH
+	 * drew nothing into its own colour texture.
 	 * <p>
-	 * <strong>What the three cost is the passes and not their bodies, and only one of the three
-	 * even reaches its body.</strong> The image they read is DH's depth as it cleared it, which is
-	 * nought under a reversed Z: the occlusion's own shader tests that correctly and leaves every
-	 * pixel at once, while its apply and the fog both ask whether the depth is under one, which is
-	 * true of nought, so those two run their full body over a screen of sky. That second half is
-	 * DH's reversed Z defect rather than a cost of this engine, and a DH that fixes it would make
-	 * these three passes cheap rather than free. Held off either way: a pass that draws nothing
-	 * still binds, clears and stores its attachments.
-	 * <p>
-	 * Set rather than written: the API keeps its own value beside the player's, and {@link #restore}
-	 * hands it back, so a session that stops drawing a pack finds its DH menu as it left it. Quiet
-	 * about a road it cannot walk beyond one line, this being a cost and not a picture.
+	 * Set rather than written: DH's API override slot keeps its own value beside the player's, and
+	 * {@link #restore} hands every switch back, so a session that stops drawing a pack (or switches
+	 * to one without DH terrain programs) finds its DH menu and rendering as it left them.
 	 */
 	private static void mute() {
-		if (muted || !mutable) {
+		if (!muted && mutable) {
+			try {
+				int held = hold(Boolean.FALSE);
+				if (held == UNREACHED) {
+					return;
+				}
+
+				// Latched on having reached them rather than on their having taken, so that whichever
+				// DID take is handed back later. A switch forced and then forgotten would leave a
+				// player's own menu answering for this engine long after it stopped drawing.
+				muted = true;
+				if (held == SWITCHES) {
+					Leadlight.logger().info("Distant Horizons holds off its own ambient occlusion and "
+							+ "fog, both of which draw over an image this engine never reads");
+				} else {
+					Leadlight.logger().info("Distant Horizons lets {} of its {} post passes be held off "
+							+ "through its API, so it keeps drawing the rest over an image this engine "
+							+ "never reads", held, SWITCHES);
+				}
+			} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+				// hold sets the two switches one after the other, so a throw between them has already
+				// forced the first with muted still false, and nothing later would ever hand it back.
+				// Clearing returns whatever DID take, and a second throw changes nothing.
+				try {
+					hold(null);
+				} catch (ReflectiveOperationException | RuntimeException | LinkageError swallowed) {
+					e.addSuppressed(swallowed);
+				}
+
+				mutable = false;
+				Leadlight.logger().info("Distant Horizons keeps drawing its own ambient occlusion and fog "
+						+ "over an image this engine never reads, which costs a frame and shows "
+						+ "nothing: {}", e.toString());
+			}
+		}
+
+		muteExtra();
+	}
+
+	/**
+	 * Holds off DH 3.3+'s anti-aliasing (TAA + sharpen) and vanilla-fade passes through DH's own
+	 * non-destructive {@code ConfigEntry.setApiValue} slot, leaving the player's saved config
+	 * untouched and handing both back in {@link #restoreExtra}. Silently skipped on DH 3.2 builds
+	 * where neither config entry exists.
+	 */
+	private static void muteExtra() {
+		if (extraMuted || !extraMutable) {
 			return;
 		}
 
 		try {
-			int held = hold(Boolean.FALSE);
-			if (held == UNREACHED) {
+			if (!configsPublished()) {
 				return;
 			}
 
-			// Latched on having reached them rather than on their having taken, so that whichever
-			// DID take is handed back later. A switch forced and then forgotten would leave a
-			// player's own menu answering for this engine long after it stopped drawing.
-			muted = true;
-			if (held == SWITCHES) {
-				Leadlight.logger().info("Distant Horizons holds off its own ambient occlusion and "
-						+ "fog, both of which draw over an image this engine never reads");
-			} else {
-				Leadlight.logger().info("Distant Horizons lets {} of its {} post passes be held off "
-						+ "through its API, so it keeps drawing the rest over an image this engine "
-						+ "never reads", held, SWITCHES);
-			}
-		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-			// hold sets the two switches one after the other, so a throw between them has already
-			// forced the first with muted still false, and nothing later would ever hand it back.
-			// Clearing returns whatever DID take, and a second throw changes nothing.
-			try {
-				hold(null);
-			} catch (ReflectiveOperationException | RuntimeException | LinkageError swallowed) {
-				e.addSuppressed(swallowed);
+			if (!extraResolved) {
+				resolveExtra();
 			}
 
-			mutable = false;
-			Leadlight.logger().info("Distant Horizons keeps drawing its own ambient occlusion and fog "
-					+ "over an image this engine never reads, which costs a frame and shows "
-					+ "nothing: {}", e.toString());
+			if (aaConfigEntry == null && vanillaFadeConfigEntry == null) {
+				extraMutable = false;
+				return;
+			}
+
+			if (aaConfigEntry != null && setConfigEntryApiValue(aaConfigEntry, Boolean.FALSE,
+					Leadlight.MOD_NAME)) {
+				aaMuted = true;
+			}
+
+			if (vanillaFadeConfigEntry != null && vanillaFadeNone != null
+					&& setConfigEntryApiValue(vanillaFadeConfigEntry, vanillaFadeNone,
+							Leadlight.MOD_NAME)) {
+				vanillaFadeMuted = true;
+			}
+
+			extraMuted = true;
+			if (aaMuted && vanillaFadeMuted) {
+				Leadlight.logger().info("Distant Horizons holds off its own anti-aliasing and "
+						+ "vanilla fade passes while this engine draws the far terrain");
+			} else if (aaMuted) {
+				Leadlight.logger().info("Distant Horizons holds off its own anti-aliasing passes "
+						+ "while this engine draws the far terrain");
+			} else if (vanillaFadeMuted) {
+				Leadlight.logger().info("Distant Horizons holds off its own vanilla fade pass "
+						+ "while this engine draws the far terrain");
+			}
+		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+			// Roll back whichever of the two took before the throw so no player setting stays
+			// locked for the rest of the session.
+			restoreExtra();
+			extraMutable = false;
+			Leadlight.logger().info("Distant Horizons keeps drawing its own anti-aliasing and "
+					+ "vanilla fade passes while this engine draws the far terrain: {}",
+					e.toString());
 		}
+	}
+
+	private static boolean configsPublished() throws ReflectiveOperationException {
+		return Class.forName(DELAYED).getField("configs").get(null) != null;
+	}
+
+	private static void resolveExtra() {
+		extraResolved = true;
+		aaConfigEntry = optionalStaticField(CONFIG_GRAPHICS, "enableAntiAliasing");
+
+		Object fadeEntry = optionalStaticField(CONFIG_QUALITY, "vanillaFadeMode");
+		Object fadeNone = optionalStaticField(FADE_MODE, "NONE");
+		if (fadeEntry != null && fadeNone != null) {
+			vanillaFadeConfigEntry = fadeEntry;
+			vanillaFadeNone = fadeNone;
+		}
+	}
+
+	private static Object optionalStaticField(String className, String fieldName) {
+		try {
+			return Class.forName(className).getField(fieldName).get(null);
+		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+			return null;
+		}
+	}
+
+	/**
+	 * Applies or clears one DH {@code ConfigEntry} API override slot ({@code setApiValue}) without
+	 * writing the player's saved config value, matching {@code DhApiConfigValue.setValue} and
+	 * {@code clearValue}.
+	 *
+	 * @return whether the entry permits API overrides and was updated
+	 */
+	static boolean setConfigEntryApiValue(Object entry, Object value, String caller)
+			throws ReflectiveOperationException {
+		if (entry == null) {
+			return false;
+		}
+
+		Class<?> type = entry.getClass();
+		Method allow = type.getMethod("getAllowApiOverride");
+		if (!Boolean.TRUE.equals(allow.invoke(entry))) {
+			return false;
+		}
+
+		Method setApi = type.getMethod("setApiValue", Object.class, String.class);
+		if (value == null) {
+			setApi.invoke(entry, null, null);
+		} else {
+			setApi.invoke(entry, value, caller);
+		}
+
+		return true;
 	}
 
 	/**
@@ -597,12 +944,12 @@ public final class DhLods {
 		resolved = true;
 
 		try {
-			Class<?> rendererType = Class.forName(TERRAIN_RENDERER);
-			Class<?> lodRendererType = Class.forName(LOD_RENDERER);
-
-			lodRenderer = lodRendererType.getField("INSTANCE").get(null);
-			rendererField = lodRendererType.getDeclaredField("terrainRenderer");
-			rendererField.setAccessible(true);
+			Class<?> rendererType = resolveRendererType();
+			if (rendererType == null) {
+				// The ordinary case: DH is simply not installed. Not worth a line above debug.
+				usable = false;
+				return;
+			}
 
 			// The switch is published API, so the road to it is short: the delayed holder and the
 			// one setter on the proxy's interface.
@@ -610,25 +957,24 @@ public final class DhLods {
 			deferTransparentMethod = renderProxyField.getType()
 					.getMethod("setDeferTransparentRendering", boolean.class);
 
-			resolveGeometry();
+			if (v34) {
+				resolveGeometryV34(Class.forName(BUFFER_CONTAINER), Class.forName(READ_ONLY_LIST),
+						Class.forName(BUFFER_WRAPPER));
+				resolvePostPassesV34();
+			} else {
+				resolveGeometryV33(Class.forName(BUFFER_CONTAINER), Class.forName(SORTED_SET),
+						Class.forName(BUFFER_WRAPPER));
+				resolvePostPassesV33(lodRenderer.getClass());
+			}
 
 			substitute = Proxy.newProxyInstance(DhLods.class.getClassLoader(),
 					new Class<?>[] { rendererType }, new Handler());
 
 			usable = true;
-			// And the second half of that sentence, because standing in DH's place takes something
-			// away as well: DH's own pass fires one DhApiBeforeBufferRenderEvent per buffer
-			// (common/render/blaze/BlazeDhTerrainRenderer.java:313-323) and this substitute records
-			// the draws itself, so the event stays quiet for a HALF the pack really draws. The
-			// granularity is the half and not the frame: a half handed back to DH, no program for
-			// it, a broken chain or empty sections (DistantDraw.draw answering false), goes through
-			// DH's own renderer and fires the event as ever, and so does everything while install
-			// has not landed, this line being logged before either of install's early returns.
-			// Said rather than fired: what an outside consumer wants from it is DH's own draw
-			// about to happen, and none is about to happen for a half the pack has taken.
-			Leadlight.logger().info("Distant Horizons found, its far terrain will be read where that "
-					+ "mod hands it to its own renderer; that mod's own per buffer render event "
-					+ "stays quiet for a half a pack draws, and still fires for one handed back");
+			Leadlight.logger().info("Distant Horizons ({}) found, its far terrain will be read "
+					+ "where that mod hands it to its own renderer; that mod's own per buffer "
+					+ "render event stays quiet for a half a pack draws, and still fires for one "
+					+ "handed back", v34 ? "3.4+" : "3.2/3.3");
 		} catch (ClassNotFoundException e) {
 			// The ordinary case: DH is simply not installed. Not worth a line above debug.
 			usable = false;
@@ -640,29 +986,79 @@ public final class DhLods {
 	}
 
 	/**
-	 * Opens the road from one container down to the buffers under it. Every member of it is public in
-	 * DH; what is not published is which wrapper the buffers arrive in, since that is the backend's
-	 * answer, so the Blaze one is named here and a container holding anything else reads as nothing
-	 * to draw.
+	 * Resolves DH's terrain renderer interface, preferring DH 3.4+'s public
+	 * {@code IDhApiTerrainRenderer} and falling back to DH 3.2/3.3's {@code IDhTerrainRenderer}
+	 * field on {@code LodRenderer}. Returns null when neither interface is on the classpath.
 	 */
-	private static void resolveGeometry() throws ReflectiveOperationException {
-		Class<?> container = Class.forName(BUFFER_CONTAINER);
+	private static Class<?> resolveRendererType() throws ReflectiveOperationException {
+		try {
+			Class<?> apiRenderer = Class.forName(TERRAIN_RENDERER_V34);
+			v34 = true;
+			v34Detected = true;
+			return apiRenderer;
+		} catch (ClassNotFoundException ignored) {
+			// Fall through to DH 3.2/3.3.
+		}
+
+		try {
+			Class<?> coreRenderer = Class.forName(TERRAIN_RENDERER_V33);
+			Class<?> lodRendererType = Class.forName(LOD_RENDERER);
+			lodRenderer = lodRendererType.getField("INSTANCE").get(null);
+			rendererField = lodRendererType.getDeclaredField("terrainRenderer");
+			rendererField.setAccessible(true);
+			v34 = false;
+			v34Detected = false;
+			return coreRenderer;
+		} catch (ClassNotFoundException ignored) {
+			return null;
+		}
+	}
+
+	/**
+	 * Opens the DH 3.4+ geometry road: public container getters (including {@code withoutSsao}),
+	 * {@code DhApiVec3i} public coordinates, {@code IDhApiReadOnlyList}, and Blaze buffer wrapper.
+	 */
+	static void resolveGeometryV34(Class<?> container, Class<?> listType, Class<?> wrapper)
+			throws ReflectiveOperationException {
+		opaqueBuffersMethod = container.getMethod("getVboOpaqueWrappers");
+		withoutSsaoBuffersMethod = container.getMethod("getVboWithoutSsaoWrappers");
+		translucentBuffersMethod = container.getMethod("getVboTransparentWrappers");
+		cornerMethod = container.getMethod("getMinCornerBlockPos");
+
+		Class<?> cornerType = cornerMethod.getReturnType();
+		cornerXField = cornerType.getField("x");
+		cornerYField = cornerType.getField("y");
+		cornerZField = cornerType.getField("z");
+
+		resolveSharedGeometry(listType, wrapper);
+	}
+
+	/**
+	 * Opens the DH 3.2/3.3 geometry road: public container fields, {@code DhBlockPos} getters,
+	 * {@code SortedArraySet}, and Blaze buffer wrapper.
+	 */
+	static void resolveGeometryV33(Class<?> container, Class<?> setType, Class<?> wrapper)
+			throws ReflectiveOperationException {
 		opaqueBuffersField = container.getField("vboOpaqueWrappers");
 		translucentBuffersField = container.getField("vboTransparentWrappers");
 		cornerField = container.getField("minCornerBlockPos");
 
-		cornerX = cornerField.getType().getMethod("getX");
-		cornerY = cornerField.getType().getMethod("getY");
-		cornerZ = cornerField.getType().getMethod("getZ");
+		Class<?> cornerType = cornerField.getType();
+		cornerXMethod = cornerType.getMethod("getX");
+		cornerYMethod = cornerType.getMethod("getY");
+		cornerZMethod = cornerType.getMethod("getZ");
 
-		Class<?> set = Class.forName(SORTED_SET);
-		setSize = set.getMethod("size");
+		resolveSharedGeometry(setType, wrapper);
+	}
+
+	private static void resolveSharedGeometry(Class<?> setType, Class<?> wrapper)
+			throws ReflectiveOperationException {
+		setSize = setType.getMethod("size");
 		// Widened to the types the walk really holds, an Object and an int, so that invokeExact
 		// there matches without a cast either side of it.
-		setGet = MethodHandles.publicLookup().unreflect(set.getMethod("get", int.class))
+		setGet = MethodHandles.publicLookup().unreflect(setType.getMethod("get", int.class))
 				.asType(MethodType.methodType(Object.class, Object.class, int.class));
 
-		Class<?> wrapper = Class.forName(BUFFER_WRAPPER);
 		vertexBufferField = wrapper.getField("vertexGpuBuffer");
 		indexBufferMethod = wrapper.getMethod("getIndexGpuBuffer");
 		indexCountField = wrapper.getField("indexCount");
@@ -670,38 +1066,194 @@ public final class DhLods {
 		uploadedField = wrapper.getField("uploaded");
 	}
 
+	/**
+	 * Optionally resolves DH 3.4+'s {@code IDhApiMetaRenderer} and {@code IDhApiFarFadeRenderer}
+	 * proxies served through {@code DhTerrainRendererMixin} on {@code BlazeDhRenderApiDefinition}.
+	 */
+	private static void resolvePostPassesV34() {
+		try {
+			Class<?> metaType = Class.forName(META_RENDERER_V34);
+			if (!metaType.isInterface()) {
+				return;
+			}
+
+			postCheck = PostCheck.resolveV34();
+			metaSubstitute = createMetaProxy(metaType, () -> originalMeta, () -> usable && taken,
+					postGate, postCheck);
+
+			try {
+				Class<?> farFadeType = Class.forName(FAR_FADE_RENDERER_V34);
+				if (farFadeType.isInterface()) {
+					farFadeSubstitute = createFarFadeProxy(farFadeType, () -> originalFarFade,
+							() -> usable && taken, postGate, postCheck);
+				}
+			} catch (ClassNotFoundException ignored) {
+				// Optional far-fade pass.
+			}
+		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+			metaSubstitute = null;
+			farFadeSubstitute = null;
+			postProxiesUsable = false;
+			Leadlight.logger().debug("Distant Horizons 3.4 post-pass renderers are not in a shape "
+					+ "that can be gated", e);
+		}
+	}
+
+	/**
+	 * Optionally resolves {@code LodRenderer.metaRenderer}, {@code LodRenderer.farFadeRenderer}
+	 * (DH 3.3), and the generic-object/debug-wireframe handles needed to know whether DH drew
+	 * anything into its own colour texture on a given frame. Any missing symbol leaves post-pass
+	 * gating cleanly degraded without disturbing terrain takeover.
+	 */
+	private static void resolvePostPassesV33(Class<?> lodRendererType) {
+		try {
+			Class<?> metaType = Class.forName(META_RENDERER);
+			if (!metaType.isInterface()) {
+				return;
+			}
+
+			Field metaField = lodRendererType.getDeclaredField("metaRenderer");
+			metaField.setAccessible(true);
+			metaRendererField = metaField;
+
+			postCheck = PostCheck.resolve();
+			metaSubstitute = createMetaProxy(metaType, () -> originalMeta, () -> usable, postGate,
+					postCheck);
+
+			// Optional DH 3.3+ far-fade pass. Only resolved while metaRenderer is also resolved so
+			// farFade can never skip without copyToMcTexture skipping on the same frame.
+			try {
+				Class<?> farFadeType = Class.forName(FAR_FADE_RENDERER);
+				if (farFadeType.isInterface()) {
+					Field fadeField = lodRendererType.getDeclaredField("farFadeRenderer");
+					fadeField.setAccessible(true);
+					farFadeRendererField = fadeField;
+					farFadeSubstitute = createFarFadeProxy(farFadeType, () -> originalFarFade,
+							() -> usable, postGate, postCheck);
+				}
+			} catch (ClassNotFoundException | NoSuchFieldException ignored) {
+				// DH 3.2 does not carry a separate Blaze far-fade pass.
+			}
+		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+			metaRendererField = null;
+			metaSubstitute = null;
+			farFadeRendererField = null;
+			farFadeSubstitute = null;
+			postProxiesUsable = false;
+			Leadlight.logger().debug("Distant Horizons' post-pass renderers are not in a shape that "
+					+ "can be gated", e);
+		}
+	}
+
+	/** Creates the {@code IDhMetaRenderer} proxy; package-private for unit tests. */
+	static Object createMetaProxy(Class<?> metaType, Supplier<Object> target,
+			BooleanSupplier enabled, PostGate gate, PostCheck check) {
+		return Proxy.newProxyInstance(metaType.getClassLoader(), new Class<?>[] { metaType },
+				new MetaHandler(target, enabled, gate, check));
+	}
+
+	/** Creates the {@code IDhFarFadeRenderer} proxy; package-private for unit tests. */
+	static Object createFarFadeProxy(Class<?> farFadeType, Supplier<Object> target,
+			BooleanSupplier enabled, PostGate gate, PostCheck check) {
+		return Proxy.newProxyInstance(farFadeType.getClassLoader(), new Class<?>[] { farFadeType },
+				new FarFadeHandler(target, enabled, gate, check));
+	}
+
 	/** Stands in DH's place, reads what the pass was handed, and hands the pass back to DH. */
 	private static final class Handler implements InvocationHandler {
 
 		@Override
 		public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
-			if (usable && "render".equals(method.getName()) && args != null && args.length == 4) {
-				boolean opaque = (Boolean) args[1];
-				try {
-					List<Section> sections = sections(args[2], opaque);
-					report(sections, opaque);
-					// Drawn by the pack, or handed straight back to DH below. There is no third answer
-					// and no half of one: a pass this engine records and then lets DH record again
-					// would draw the far terrain twice, once lit by each engine.
-					if (DistantDraw.draw(opaque, sections)) {
-						return null;
+			Object target = original;
+			if (usable && "render".equals(method.getName()) && args != null) {
+				if (v34 && args.length == 3 && args[1] instanceof Enum<?> passEnum) {
+					String pass = passEnum.name();
+					if ("OPAQUE_WITHOUT_SSAO".equals(pass)) {
+						// DH 3.4 splits opaque terrain into OPAQUE and OPAQUE_WITHOUT_SSAO; both
+						// wrapper lists were drawn together in OPAQUE when opaqueTaken is true.
+						if (opaqueTaken) {
+							return null;
+						}
+						// OPAQUE was handed back to DH, so mark fallback terrain drawn and hand
+						// OPAQUE_WITHOUT_SSAO straight back too.
+						postGate.onTerrainFallback();
+					} else {
+						boolean opaque = !"TRANSPARENT".equals(pass);
+						if (opaque) {
+							postGate.onClear();
+							opaqueTaken = false;
+						}
+
+						try {
+							List<Section> sections = sections(args[2], opaque);
+							report(sections, opaque);
+							boolean drew = drawSink.draw(opaque, sections);
+							if (opaque) {
+								opaqueTaken = drew;
+							}
+							if (drew) {
+								return null;
+							}
+
+							if (opaque && !sections.isEmpty()) {
+								postGate.onTerrainFallback();
+							}
+						} catch (GpuDeviceLossException e) {
+							throw e;
+						} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+							usable = false;
+							if (opaque) {
+								postGate.onTerrainFallback();
+							}
+							restore();
+							Leadlight.logger().warn("Distant Horizons' far terrain cannot be read "
+									+ "out of the pass it is drawn in, so that mod keeps drawing "
+									+ "it with its own shader for the rest of this session", e);
+						}
 					}
-				} catch (GpuDeviceLossException e) {
-					throw e;
-				} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-					usable = false;
-					// Handed back for good and not merely stopped: this proxy stands in front of DH's
-					// own renderer, so a failure that left it standing would go on paying for a
-					// reflective hop on every buffer of every frame for nothing.
-					restore();
-					Leadlight.logger().warn("Distant Horizons' far terrain cannot be read out of the "
-							+ "pass it is drawn in, so that mod keeps drawing it with its own shader "
-							+ "for the rest of this session", e);
+				} else if (!v34 && args.length == 4 && args[1] instanceof Boolean opaqueValue) {
+					boolean opaque = opaqueValue;
+					if (opaque) {
+						postGate.onClear();
+					}
+
+					try {
+						List<Section> sections = sections(args[2], opaque);
+						report(sections, opaque);
+						// Drawn by the pack, or handed straight back to DH below. There is no third
+						// answer and no half of one: a pass this engine records and then lets DH
+						// record again would draw the far terrain twice, once lit by each engine.
+						if (drawSink.draw(opaque, sections)) {
+							return null;
+						}
+
+						if (opaque && !sections.isEmpty()) {
+							postGate.onTerrainFallback();
+						}
+					} catch (GpuDeviceLossException e) {
+						throw e;
+					} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+						usable = false;
+						if (opaque) {
+							postGate.onTerrainFallback();
+						}
+						// Handed back for good and not merely stopped: this proxy stands in front
+						// of DH's own renderer, so a failure that left it standing would go on
+						// paying for a reflective hop on every buffer of every frame for nothing.
+						restore();
+						Leadlight.logger().warn("Distant Horizons' far terrain cannot be read out "
+								+ "of the pass it is drawn in, so that mod keeps drawing it with "
+								+ "its own shader for the rest of this session", e);
+					}
 				}
 			}
 
+			if (target == null) {
+				return fallbackObjectMethod(proxy, method, args);
+			}
+
 			try {
-				return method.invoke(original, args);
+				return method.invoke(target, args);
 			} catch (InvocationTargetException e) {
 				// Unwrapped, or the proxy hands DH's own failure back to DH wrapped in one of ours.
 				throw e.getCause();
@@ -710,38 +1262,165 @@ public final class DhLods {
 	}
 
 	/**
-	 * Hands DH its far terrain back because no pack is drawn any more: the renderer, and its own
-	 * frame order with it. Called when the chain releases, and it has to be: {@link #install} runs
-	 * only while a pack is drawn, so nothing else would ever put the deferred-water switch back,
-	 * and a session whose shaders were turned off would keep DH on a frame order it only holds for
-	 * a consumer, its far-clip fade among the things that order turns off. Iris keeps the same
-	 * switch tied to a live condition rather than latched
-	 * ({@code compat/dh/LodRendererEvents.java:92}). Quiet and idempotent: the ordinary caller is
-	 * every pack unload, most of which never took the far terrain over at all.
+	 * Stands in front of {@code IDhMetaRenderer}: resets per-frame buffer state on clear and skips
+	 * {@code copyToMcTexture} on frames where DH drew nothing into its own colour texture.
+	 */
+	private static final class MetaHandler implements InvocationHandler {
+
+		private final Supplier<Object> target;
+		private final BooleanSupplier enabled;
+		private final PostGate gate;
+		private final PostCheck check;
+
+		MetaHandler(Supplier<Object> target, BooleanSupplier enabled, PostGate gate,
+				PostCheck check) {
+			this.target = target;
+			this.enabled = enabled;
+			this.gate = gate;
+			this.check = check;
+		}
+
+		@Override
+		public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+			Object delegate = this.target.get();
+			String name = method.getName();
+			if ("clearDhDepthAndColorTextures".equals(name)) {
+				this.gate.onClear();
+			} else if (this.enabled.getAsBoolean() && "copyToMcTexture".equals(name)
+					&& args != null && args.length == 1) {
+				if (this.gate.shouldSkipCopyToMc(() -> this.check.hasActiveGenericObjects(args[0]),
+						this.check::debugWireframesEnabled)) {
+					return null;
+				}
+			}
+
+			if (delegate == null) {
+				return fallbackObjectMethod(proxy, method, args);
+			}
+
+			try {
+				return method.invoke(delegate, args);
+			} catch (InvocationTargetException e) {
+				throw e.getCause();
+			}
+		}
+	}
+
+	/**
+	 * Stands in front of {@code IDhFarFadeRenderer} (DH 3.3+): skips the far-fade and its copy
+	 * back into {@code dhColorTexture} on frames where DH drew nothing into its own buffers,
+	 * latching the same skip decision for {@link MetaHandler}'s {@code copyToMcTexture}.
+	 */
+	private static final class FarFadeHandler implements InvocationHandler {
+
+		private final Supplier<Object> target;
+		private final BooleanSupplier enabled;
+		private final PostGate gate;
+		private final PostCheck check;
+
+		FarFadeHandler(Supplier<Object> target, BooleanSupplier enabled, PostGate gate,
+				PostCheck check) {
+			this.target = target;
+			this.enabled = enabled;
+			this.gate = gate;
+			this.check = check;
+		}
+
+		@Override
+		public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+			Object delegate = this.target.get();
+			if (this.enabled.getAsBoolean() && "render".equals(method.getName())
+					&& args != null && args.length == 1) {
+				if (this.gate.shouldSkipFarFade(this.check.hasActiveGenericObjects(args[0]),
+						this.check.debugWireframesEnabled())) {
+					return null;
+				}
+			}
+
+			if (delegate == null) {
+				return fallbackObjectMethod(proxy, method, args);
+			}
+
+			try {
+				return method.invoke(delegate, args);
+			} catch (InvocationTargetException e) {
+				throw e.getCause();
+			}
+		}
+	}
+
+	private static Object fallbackObjectMethod(Object proxy, Method method, Object[] args) {
+		return switch (method.getName()) {
+			case "toString" -> proxy.getClass().getName() + "@"
+					+ Integer.toHexString(System.identityHashCode(proxy));
+			case "hashCode" -> System.identityHashCode(proxy);
+			case "equals" -> args != null && args.length == 1 && proxy == args[0];
+			default -> null;
+		};
+	}
+
+	/**
+	 * Hands DH its far terrain back because no pack is drawn any more: the renderer, its post
+	 * passes, and its own frame order with it. Called when the chain releases, and it has to be:
+	 * {@link #install} runs only while a pack is drawn, so nothing else would ever put the
+	 * deferred-water switch or muted post passes back, and a session whose shaders were turned off
+	 * would keep DH on a frame order it only holds for a consumer. Iris keeps the same switch tied
+	 * to a live condition rather than latched ({@code compat/dh/LodRendererEvents.java:92}). Quiet
+	 * and idempotent: the ordinary caller is every pack unload, most of which never took the far
+	 * terrain over at all.
 	 * <p>
 	 * DH's clouds go back to the player here too, and whether or not the far terrain was ever taken:
 	 * the pack's word about them stood on its own.
 	 */
 	public static void handBack() {
 		clouds(false);
+		handBackTerrain();
+	}
 
-		if (substitute != null && original != null) {
+	/**
+	 * Hands DH its terrain renderer, post passes, and frame order back without touching its cloud
+	 * override. Called when a loaded pack serves no far terrain of its own (or stopped drawing it)
+	 * so DH keeps drawing its far terrain with its own shading and post passes while the pack's
+	 * cloud directive stays in force.
+	 */
+	public static void handBackTerrain() {
+		if (needsRestore()) {
 			restore();
 		}
 	}
 
+	private static boolean needsRestore() {
+		return taken || original != null || originalMeta != null || originalFarFade != null
+				|| deferred || muted || aaMuted || vanillaFadeMuted;
+	}
+
 	/**
-	 * Hands DH its own renderer back, so that nothing of this engine stands in the way of a far
-	 * terrain it has stopped being able to serve.
+	 * Hands DH its own renderers and settings back, so that nothing of this engine stands in the
+	 * way of a far terrain it has stopped being able to serve.
 	 */
 	private static void restore() {
-		try {
-			rendererField.set(lodRenderer, original);
-		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-			// Nothing left to try: the field that was written once cannot be written back. Said at
-			// debug alone, the line that brought us here having already told the reader what is lost.
-			Leadlight.logger().debug("Distant Horizons' own far terrain renderer cannot be put back", e);
+		if (v34) {
+			taken = false;
+			opaqueTaken = false;
 		}
+
+		restorePostProxies();
+
+		if (!v34 && rendererField != null && original != null) {
+			Object previous = original;
+			original = null;
+			try {
+				rendererField.set(lodRenderer, previous);
+			} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+				// Nothing left to try: the field that was written once cannot be written back. Said
+				// at debug alone, the line that brought us here having already told the reader what
+				// is lost.
+				Leadlight.logger().debug("Distant Horizons' own far terrain renderer cannot be put "
+						+ "back", e);
+			}
+		}
+
+		postGate.reset();
 
 		// And its own frame order with it, so a DH handed back draws exactly as it does where this
 		// engine does not stand in the way. Iris clears the same switch when it stops overriding
@@ -758,7 +1437,7 @@ public final class DhLods {
 			}
 		}
 
-		// And its own two post passes, which are worth having again the moment their image is the
+		// And its own post passes, which are worth having again the moment their image is the
 		// one on screen. Handed back to the PLAYER rather than set true: what the menu says is his,
 		// and this engine only ever stood in front of it.
 		if (muted) {
@@ -775,10 +1454,67 @@ public final class DhLods {
 			}
 		}
 
+		restoreExtra();
+
 		// And the reading of DH's listing, because DH is free to drop what is in it the moment it has
 		// its own renderer back: a session that stops drawing a pack would otherwise hold a far
 		// view's worth of containers, and the buffers under them, until it draws one again.
 		forget();
+	}
+
+	/** Restores {@code farFadeRenderer} first, then {@code metaRenderer}, preserving coupling. */
+	private static void restorePostProxies() {
+		if (v34) {
+			originalFarFade = null;
+			originalMeta = null;
+			return;
+		}
+
+		if (farFadeRendererField != null && originalFarFade != null) {
+			Object previous = originalFarFade;
+			originalFarFade = null;
+			try {
+				farFadeRendererField.set(lodRenderer, previous);
+			} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+				Leadlight.logger().debug("Distant Horizons' far-fade renderer cannot be put back", e);
+			}
+		}
+
+		if (metaRendererField != null && originalMeta != null) {
+			Object previous = originalMeta;
+			originalMeta = null;
+			try {
+				metaRendererField.set(lodRenderer, previous);
+			} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+				Leadlight.logger().debug("Distant Horizons' meta renderer cannot be put back", e);
+			}
+		}
+	}
+
+	private static void restoreExtra() {
+		if (aaMuted && aaConfigEntry != null) {
+			try {
+				setConfigEntryApiValue(aaConfigEntry, null, null);
+				aaMuted = false;
+			} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+				Leadlight.logger().debug("Distant Horizons' anti-aliasing override cannot be cleared",
+						e);
+			}
+		}
+
+		if (vanillaFadeMuted && vanillaFadeConfigEntry != null) {
+			try {
+				setConfigEntryApiValue(vanillaFadeConfigEntry, null, null);
+				vanillaFadeMuted = false;
+			} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+				Leadlight.logger().debug("Distant Horizons' vanilla fade override cannot be cleared",
+						e);
+			}
+		}
+
+		if (!aaMuted && !vanillaFadeMuted) {
+			extraMuted = false;
+		}
 	}
 
 	/**
@@ -911,42 +1647,36 @@ public final class DhLods {
 
 		for (int index = 0; index < count; index++) {
 			Object one = containers[index];
-			Object[] wrappers =
-					(Object[]) (opaque ? opaqueBuffersField : translucentBuffersField).get(one);
-			if (wrappers == null) {
+			if (one == null) {
 				continue;
 			}
 
 			pieces.clear();
-			for (Object wrapper : wrappers) {
-				if (wrapper == null || !uploadedField.getBoolean(wrapper)) {
-					continue;
+			if (v34) {
+				if (opaque) {
+					collect(pieces, (Object[]) opaqueBuffersMethod.invoke(one));
+					collect(pieces, (Object[]) withoutSsaoBuffersMethod.invoke(one));
+				} else {
+					collect(pieces, (Object[]) translucentBuffersMethod.invoke(one));
 				}
-
-				// Asked once and kept: the read below it is reflective like every other here, and it
-				// answered the same number twice for every buffer of every section of every frame so
-				// that one check could have it on the one frame a session where it looks.
-				int written = vertexCountField.getInt(wrapper);
-				if (written <= 0) {
-					continue;
-				}
-
-				Object vertices = vertexBufferField.get(wrapper);
-				Object indices = indexBufferMethod.invoke(wrapper);
-				if (vertices instanceof GpuBuffer vertexBuffer
-						&& indices instanceof GpuBuffer indexBuffer
-						&& !vertexBuffer.isClosed()) {
-					checkStride(vertexBuffer, written);
-					pieces.add(new Piece(vertexBuffer, indexBuffer, indexCountField.getInt(wrapper)));
-				}
+			} else {
+				collect(pieces, (Object[]) (opaque ? opaqueBuffersField : translucentBuffersField)
+						.get(one));
 			}
 
 			if (!pieces.isEmpty()) {
-				Object corner = cornerField.get(one);
-				// Handed the working list, not a copy of it: the record's own constructor copies, so
-				// copying here made the same array twice.
-				sections.add(new Section((Integer) cornerX.invoke(corner),
-						(Integer) cornerY.invoke(corner), (Integer) cornerZ.invoke(corner), pieces));
+				// Handed the working list, not a copy of it: the record's own constructor copies,
+				// so copying here made the same array twice.
+				if (v34) {
+					Object corner = cornerMethod.invoke(one);
+					sections.add(new Section(cornerXField.getInt(corner),
+							cornerYField.getInt(corner), cornerZField.getInt(corner), pieces));
+				} else {
+					Object corner = cornerField.get(one);
+					sections.add(new Section((Integer) cornerXMethod.invoke(corner),
+							(Integer) cornerYMethod.invoke(corner),
+							(Integer) cornerZMethod.invoke(corner), pieces));
+				}
 			}
 		}
 
@@ -960,6 +1690,153 @@ public final class DhLods {
 		// same list answer several frames: {@code DistantDraw} keeps it for the light's own stage at
 		// the tail of the frame and puts a fresh one in its place.
 		return sections;
+	}
+
+	/**
+	 * Adds the uploaded buffers of one wrapper array to a section's pieces, in the objects of this
+	 * engine and out of DH's. Null arrays and unuploaded or closed buffers are skipped cleanly.
+	 */
+	private static void collect(List<Piece> pieces, Object[] wrappers)
+			throws ReflectiveOperationException {
+		if (wrappers == null) {
+			return;
+		}
+
+		for (Object wrapper : wrappers) {
+			if (wrapper == null || !uploadedField.getBoolean(wrapper)) {
+				continue;
+			}
+
+			// Asked once and kept: the read below it is reflective like every other here, and it
+			// answered the same number twice for every buffer of every section of every frame so
+			// that one check could have it on the one frame a session where it looks.
+			int written = vertexCountField.getInt(wrapper);
+			if (written <= 0) {
+				continue;
+			}
+
+			Object vertices = vertexBufferField.get(wrapper);
+			Object indices = indexBufferMethod.invoke(wrapper);
+			if (vertices instanceof GpuBuffer vertexBuffer
+					&& indices instanceof GpuBuffer indexBuffer
+					&& !vertexBuffer.isClosed()) {
+				checkStride(vertexBuffer, written);
+				pieces.add(new Piece(vertexBuffer, indexBuffer, indexCountField.getInt(wrapper)));
+			}
+		}
+	}
+
+	/**
+	 * Called by {@link dev.leadlight.mixin.dh.DhTerrainRendererMixin} on DH 3.4+'s
+	 * {@code BlazeDhRenderApiDefinition.getTerrainRenderer}: returns this engine's proxy while
+	 * takeover is active, remembering DH's own renderer for fallback passes.
+	 */
+	public static Object terrainRenderer(Object standing) {
+		if (!taken || !v34 || substitute == null || standing == null || standing == substitute) {
+			return standing;
+		}
+
+		original = standing;
+		return substitute;
+	}
+
+	/**
+	 * Called by {@link dev.leadlight.mixin.dh.DhTerrainRendererMixin} on DH 3.4+'s
+	 * {@code BlazeDhRenderApiDefinition.getMetaRenderer}: returns the gating proxy while takeover
+	 * is active so unused {@code copyToMcTexture} passes are skipped.
+	 */
+	public static Object metaRenderer(Object standing) {
+		if (!taken || !v34 || !postProxiesUsable || metaSubstitute == null || standing == null
+				|| standing == metaSubstitute) {
+			return standing;
+		}
+
+		originalMeta = standing;
+		if (!postProxiesReported) {
+			postProxiesReported = true;
+			Leadlight.logger().info(farFadeSubstitute != null
+					? "Distant Horizons' far-fade and apply passes are gated while this engine "
+							+ "draws the far terrain"
+					: "Distant Horizons' apply pass is gated while this engine draws the far "
+							+ "terrain");
+		}
+		return metaSubstitute;
+	}
+
+	/**
+	 * Called by {@link dev.leadlight.mixin.dh.DhTerrainRendererMixin} on DH 3.4+'s
+	 * {@code BlazeDhRenderApiDefinition.getFarFadeRenderer}: returns the coupled gating proxy only
+	 * while {@link #metaRenderer} is also active so far-fade never skips without apply skipping.
+	 */
+	public static Object farFadeRenderer(Object standing) {
+		if (!taken || !v34 || !postProxiesUsable || metaSubstitute == null || originalMeta == null
+				|| farFadeSubstitute == null || standing == null || standing == farFadeSubstitute) {
+			return standing;
+		}
+
+		originalFarFade = standing;
+		return farFadeSubstitute;
+	}
+
+	/** Package-private test helper for exercising the DH 3.4 or DH 3.3 proxy with fake classes. */
+	static Object bindForTest(boolean modeV34, Class<?> rendererType, Object fallback,
+			Class<?> container, Class<?> setType, Class<?> wrapper, DrawSink sink)
+			throws ReflectiveOperationException {
+		resetForTest();
+		v34 = modeV34;
+		v34Detected = modeV34;
+		if (modeV34) {
+			resolveGeometryV34(container, setType, wrapper);
+		} else {
+			resolveGeometryV33(container, setType, wrapper);
+		}
+		original = fallback;
+		drawSink = sink;
+		substitute = Proxy.newProxyInstance(rendererType.getClassLoader(),
+				new Class<?>[] { rendererType }, new Handler());
+		resolved = true;
+		usable = true;
+		taken = modeV34;
+		return substitute;
+	}
+
+	/** Resets static state after unit tests. */
+	static void resetForTest() {
+		resolved = false;
+		usable = false;
+		v34 = false;
+		v34Detected = null;
+		taken = false;
+		opaqueTaken = false;
+		apiFixLogged = false;
+		original = null;
+		substitute = null;
+		lodRenderer = null;
+		rendererField = null;
+		postProxiesUsable = true;
+		postProxiesReported = false;
+		metaRendererField = null;
+		originalMeta = null;
+		metaSubstitute = null;
+		farFadeRendererField = null;
+		originalFarFade = null;
+		farFadeSubstitute = null;
+		postGate.reset();
+		postCheck = PostCheck.CONSERVATIVE;
+		deferred = false;
+		muted = false;
+		mutable = true;
+		extraResolved = false;
+		extraMutable = true;
+		extraMuted = false;
+		aaMuted = false;
+		vanillaFadeMuted = false;
+		cloudsHeld = false;
+		cloudsHoldable = true;
+		reported = false;
+		strideChecked = false;
+		drawSink = DistantDraw::draw;
+		forget();
 	}
 
 	/** Says once what the far terrain really holds, which is what tells a reader it is reachable. */
@@ -980,19 +1857,6 @@ public final class DhLods {
 	/**
 	 * Checks that DH really wrote its vertices as wide as the format this engine declares over them,
 	 * once a session, and closes the road when it did not.
-	 * <p>
-	 * <strong>A buffer's length divided by the vertices DH says are in it IS the stride, and the
-	 * division holds because DH leaves no slack for it to fall over.</strong> One call sets both:
-	 * {@code uploadVertexBuffer} keeps the count it is handed and allocates exactly the bytes the
-	 * builder left in front of it, {@code position} to {@code limit}
-	 * ({@code common/render/blaze/wrappers/buffer/BlazeVertexBufferWrapper.java:110} and
-	 * {@code :133-136}). What the quotient has to be is DH's own constant,
-	 * {@code LodQuadBuilder.BYTES_PER_VERTEX} at {@code :57}, and the six vertex elements
-	 * {@code putVertex} writes add up to it ({@code LodQuadBuilder.java:479-518}). So a DH that added an
-	 * element or widened one shows up here as another number; read through the wrong format, the
-	 * same buffer draws a far terrain out of the wrong bytes, which is a picture rather than a
-	 * failure. The road is closed rather than corrected: what a wider vertex means cannot be worked
-	 * out from its width.
 	 */
 	private static void checkStride(GpuBuffer vertices, int count) {
 		if (strideChecked || count <= 0) {
@@ -1000,15 +1864,310 @@ public final class DhLods {
 		}
 
 		strideChecked = true;
+		int expected = v34 ? DistantMesh.STRIDE_V34 : DistantMesh.STRIDE;
 		long stride = vertices.size() / count;
-		if (stride != DistantMesh.STRIDE) {
+		if (stride != expected) {
 			usable = false;
 			restore();
 			Leadlight.logger().warn("Distant Horizons writes {} bytes a vertex where this engine's "
 					+ "format declares {}, so that mod keeps drawing its far terrain with its own "
 					+ "shader for the rest of this session: read through the wrong format, its "
-					+ "buffers would draw a landscape out of the wrong bytes", stride,
-					DistantMesh.STRIDE);
+					+ "buffers would draw a landscape out of the wrong bytes", stride, expected);
+		}
+	}
+
+	/**
+	 * Per-frame gate coupling {@code farFadeRenderer} and {@code metaRenderer.copyToMcTexture}.
+	 * <p>
+	 * In DH 3.3+, {@code copyToMcTexture} overwrites Minecraft's main colour target with
+	 * {@code dhColorTexture} unconditionally (no blend, no depth discard), relying on
+	 * {@code farFadeRenderer} to have blended Minecraft's sky into {@code dhColorTexture} first.
+	 * Sharing one decision per frame guarantees {@code farFadeRenderer} never skips on a frame
+	 * where {@code copyToMcTexture} still runs.
+	 */
+	static final class PostGate {
+
+		private boolean terrainDrawn;
+		private boolean farFadeDecided;
+		private boolean skipApply;
+
+		void onClear() {
+			this.terrainDrawn = false;
+			this.farFadeDecided = false;
+			this.skipApply = false;
+		}
+
+		void onTerrainFallback() {
+			this.terrainDrawn = true;
+		}
+
+		boolean shouldSkipFarFade(boolean genericActive, boolean debugActive) {
+			this.farFadeDecided = true;
+			this.skipApply = !this.terrainDrawn && !genericActive && !debugActive;
+			return this.skipApply;
+		}
+
+		boolean shouldSkipCopyToMc(BooleanSupplier genericActive, BooleanSupplier debugActive) {
+			if (this.farFadeDecided) {
+				return this.skipApply;
+			}
+
+			return !this.terrainDrawn && !genericActive.getAsBoolean()
+					&& !debugActive.getAsBoolean();
+		}
+
+		void reset() {
+			onClear();
+		}
+	}
+
+	/**
+	 * Inspects DH's generic object renderer and debug wireframe flags to determine whether DH drew
+	 * non-terrain content into {@code dhColorTexture} on the current frame. Fails conservatively
+	 * (answers {@code true}) whenever DH's runtime shape is unrecognized so generic objects or
+	 * debug overlays are never silently hidden.
+	 */
+	static final class PostCheck {
+
+		static final PostCheck CONSERVATIVE = new PostCheck(null, null, null, null, null, null,
+				null, null, null, null, null, null, null, null);
+
+		private final Object enableGenericEntry;
+		private final Field genericRendererField;
+		private final Class<?> blazeGenericType;
+		private final Field boxGroupByIdField;
+		private final Field genericRegisterField;
+		private final Method boxListMethod;
+		private final Field groupActiveField;
+		private final Field groupContainerField;
+		private final Class<?> blazeContainerType;
+		private final Field uploadedBoxCountField;
+		private final Method containerStateMethod;
+		private final Object renderState;
+		private final Object debugWireframeEntry;
+		private final Object positionFinderEntry;
+
+		PostCheck(Object enableGenericEntry, Field genericRendererField, Class<?> blazeGenericType,
+				Field boxGroupByIdField, Field groupActiveField, Field groupContainerField,
+				Class<?> blazeContainerType, Field uploadedBoxCountField,
+				Method containerStateMethod, Object renderState, Object debugWireframeEntry,
+				Object positionFinderEntry) {
+			this(enableGenericEntry, genericRendererField, blazeGenericType, boxGroupByIdField,
+					null, null, groupActiveField, groupContainerField, blazeContainerType,
+					uploadedBoxCountField, containerStateMethod, renderState, debugWireframeEntry,
+					positionFinderEntry);
+		}
+
+		PostCheck(Object enableGenericEntry, Field genericRendererField, Class<?> blazeGenericType,
+				Field boxGroupByIdField, Field genericRegisterField, Method boxListMethod,
+				Field groupActiveField, Field groupContainerField, Class<?> blazeContainerType,
+				Field uploadedBoxCountField, Method containerStateMethod, Object renderState,
+				Object debugWireframeEntry, Object positionFinderEntry) {
+			this.enableGenericEntry = enableGenericEntry;
+			this.genericRendererField = genericRendererField;
+			this.blazeGenericType = blazeGenericType;
+			this.boxGroupByIdField = boxGroupByIdField;
+			this.genericRegisterField = genericRegisterField;
+			this.boxListMethod = boxListMethod;
+			this.groupActiveField = groupActiveField;
+			this.groupContainerField = groupContainerField;
+			this.blazeContainerType = blazeContainerType;
+			this.uploadedBoxCountField = uploadedBoxCountField;
+			this.containerStateMethod = containerStateMethod;
+			this.renderState = renderState;
+			this.debugWireframeEntry = debugWireframeEntry;
+			this.positionFinderEntry = positionFinderEntry;
+		}
+
+		static PostCheck resolveV34() {
+			Object enableGeneric = optionalStaticField(CONFIG_GENERIC, "enableGenericRendering");
+			Object debugWireframe = optionalStaticField(CONFIG_DEBUG_WIREFRAME, "enableRendering");
+			Object positionFinder = optionalStaticField(CONFIG_POSITION_FINDER,
+					"positionFinderEnable");
+
+			Field registerField = null;
+			Method renderBoxList = null;
+			Field activeField = null;
+			Field containerField = null;
+			Class<?> blazeContainer = null;
+			Field boxCountField = null;
+			Method stateMethod = null;
+			Object renderEnum = null;
+
+			try {
+				Class<?> paramsType = Class.forName(RENDER_PARAM_V34);
+				registerField = paramsType.getField("genericRegister");
+				renderBoxList = registerField.getType().getMethod("getRenderBoxList");
+
+				Class<?> groupType = Class.forName(BOX_GROUP);
+				activeField = groupType.getDeclaredField("active");
+				activeField.setAccessible(true);
+				containerField = groupType.getDeclaredField("vertexBufferContainer");
+				containerField.setAccessible(true);
+
+				blazeContainer = Class.forName(GENERIC_VBO);
+				boxCountField = blazeContainer.getDeclaredField("uploadedBoxCount");
+				boxCountField.setAccessible(true);
+				stateMethod = blazeContainer.getMethod("getState");
+
+				renderEnum = Class.forName(GENERIC_VBO_STATE_V34).getField("RENDER").get(null);
+			} catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+				// Partial resolution falls back conservatively to true inside hasActiveGenericObjects.
+			}
+
+			return new PostCheck(enableGeneric, null, null, null, registerField, renderBoxList,
+					activeField, containerField, blazeContainer, boxCountField, stateMethod,
+					renderEnum, debugWireframe, positionFinder);
+		}
+
+		static PostCheck resolve() {
+			Object enableGeneric = optionalStaticField(CONFIG_GENERIC, "enableGenericRendering");
+			Object debugWireframe = optionalStaticField(CONFIG_DEBUG_WIREFRAME, "enableRendering");
+			Object positionFinder = optionalStaticField(CONFIG_POSITION_FINDER,
+					"positionFinderEnable");
+
+			Field genericField = null;
+			Class<?> blazeGeneric = null;
+			Field groupsField = null;
+			Field activeField = null;
+			Field containerField = null;
+			Class<?> blazeContainer = null;
+			Field boxCountField = null;
+			Method stateMethod = null;
+			Object renderEnum = null;
+
+			try {
+				Class<?> paramsType = Class.forName(RENDER_PARAMS);
+				genericField = paramsType.getDeclaredField("genericRenderer");
+				genericField.setAccessible(true);
+
+				blazeGeneric = Class.forName(GENERIC_RENDERER);
+				groupsField = blazeGeneric.getDeclaredField("boxGroupById");
+				groupsField.setAccessible(true);
+
+				Class<?> groupType = Class.forName(BOX_GROUP);
+				activeField = groupType.getDeclaredField("active");
+				activeField.setAccessible(true);
+				containerField = groupType.getDeclaredField("vertexBufferContainer");
+				containerField.setAccessible(true);
+
+				blazeContainer = Class.forName(GENERIC_VBO);
+				boxCountField = blazeContainer.getDeclaredField("uploadedBoxCount");
+				boxCountField.setAccessible(true);
+				stateMethod = blazeContainer.getMethod("getState");
+
+				renderEnum = Class.forName(GENERIC_VBO_STATE).getField("RENDER").get(null);
+			} catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+				// Partial resolution falls back conservatively to true inside hasActiveGenericObjects.
+			}
+
+			return new PostCheck(enableGeneric, genericField, blazeGeneric, groupsField,
+					activeField, containerField, blazeContainer, boxCountField, stateMethod,
+					renderEnum, debugWireframe, positionFinder);
+		}
+
+		boolean hasActiveGenericObjects(Object renderParams) {
+			if (renderParams == null) {
+				return true;
+			}
+
+			try {
+				if (this.enableGenericEntry != null
+						&& Boolean.FALSE.equals(readConfigEntry(this.enableGenericEntry))) {
+					return false;
+				}
+
+				Collection<?> groups;
+				if (this.genericRegisterField != null && this.boxListMethod != null) {
+					Object register = this.genericRegisterField.get(renderParams);
+					if (register == null) {
+						return false;
+					}
+					Object rawList = this.boxListMethod.invoke(register);
+					if (!(rawList instanceof Collection<?> list)) {
+						return true;
+					}
+					groups = list;
+				} else if (this.genericRendererField != null) {
+					Object genericRenderer = this.genericRendererField.get(renderParams);
+					if (genericRenderer == null) {
+						return false;
+					}
+					if (this.blazeGenericType == null
+							|| !this.blazeGenericType.isInstance(genericRenderer)
+							|| this.boxGroupByIdField == null) {
+						return true;
+					}
+					Object rawMap = this.boxGroupByIdField.get(genericRenderer);
+					if (!(rawMap instanceof Map<?, ?> map)) {
+						return true;
+					}
+					groups = map.values();
+				} else {
+					return true;
+				}
+
+				if (this.groupActiveField == null || this.groupContainerField == null
+						|| this.blazeContainerType == null || this.uploadedBoxCountField == null
+						|| this.containerStateMethod == null || this.renderState == null) {
+					return true;
+				}
+
+				Class<?> groupType = this.groupActiveField.getDeclaringClass();
+				for (Object group : groups) {
+					if (group == null) {
+						continue;
+					}
+
+					if (!groupType.isInstance(group)) {
+						return true;
+					}
+
+					if (!this.groupActiveField.getBoolean(group)) {
+						continue;
+					}
+
+					Object container = this.groupContainerField.get(group);
+					if (container == null) {
+						continue;
+					}
+
+					if (!this.blazeContainerType.isInstance(container)) {
+						return true;
+					}
+
+					if (this.containerStateMethod.invoke(container) == this.renderState
+							&& this.uploadedBoxCountField.getInt(container) > 0) {
+						return true;
+					}
+				}
+
+				return false;
+			} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+				return true;
+			}
+		}
+
+		boolean debugWireframesEnabled() {
+			try {
+				if (this.debugWireframeEntry != null
+						&& Boolean.TRUE.equals(readConfigEntry(this.debugWireframeEntry))) {
+					return true;
+				}
+
+				if (this.positionFinderEntry != null
+						&& Boolean.TRUE.equals(readConfigEntry(this.positionFinderEntry))) {
+					return true;
+				}
+
+				return false;
+			} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+				return true;
+			}
+		}
+
+		private static Object readConfigEntry(Object entry) throws ReflectiveOperationException {
+			return entry.getClass().getMethod("get").invoke(entry);
 		}
 	}
 }

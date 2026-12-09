@@ -44,7 +44,7 @@
 	"options.leadlight.too_many_files": "無法一次匯入多個光影設定！",
 	"options.leadlight.imported_settings": "已從檔案「%s」匯入光影設定",
 	"options.leadlight.failed_import": "無法從檔案「%s」匯入光影設定",
-	"options.leadlight.forced": "由 vitrail/options.txt 強制指定：%s",
+	"options.leadlight.forced": "由 leadlight/options.txt 強制指定：%s",
 	"options.leadlight.removed": "此後端無法建置而被移除的渲染通道：%s",
 	"options.leadlight.error": "%s",
 	"options.leadlight.no_pack": "未載入光影包",

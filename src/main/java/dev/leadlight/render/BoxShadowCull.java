@@ -41,7 +41,7 @@ import java.nio.file.Files;
  * dropped decides which sections that walk visits. Wherever the answer is, it is not this file.
  * <p>
  * A file {@code leadlight/box-shadow-cull} in the game directory, or
- * {@code -Dvitrail.boxShadowCull=true}, puts the box back for a machine that needs to name the
+ * {@code -Dleadlight.boxShadowCull=true}, puts the box back for a machine that needs to name the
  * old road. Off is the default, so a jar nobody has armed draws what Iris draws. Asked once and
  * the answer kept: it arms a launch, not a frame.
  */

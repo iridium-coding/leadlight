@@ -165,6 +165,13 @@ public final class EngineStages {
 		// mob first comes on screen.
 		PbrTextures.load();
 
+		// Distant Horizons' takeover, post-pass muting and cloud hold belong here at the head of
+		// the level frame, ahead of the frame graph executing: on 26.2 DH draws its opaque LODs at
+		// the head of the opaque chunk group and on 26.3 at prepareTranslucents, both long before
+		// afterOpaqueFeatures where takeDistantDepth runs. Running here lands every switch before
+		// DH's first pass of the frame instead of a frame late.
+		PackChain.prepareDistant();
+
 		// The begins ahead of the shadow stage and the prepares behind it, which is the order
 		// OptiFine runs them in and the order Iris keeps: its begins are the head of the level render
 		// (pipeline/IrisRenderingPipeline.java:1014, from mixin/MixinLevelRenderer.java:123), its

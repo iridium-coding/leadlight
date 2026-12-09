@@ -5,6 +5,7 @@ import dev.leadlight.pack.option.OptionValue;
 import dev.leadlight.pack.option.PackOption;
 import dev.leadlight.pack.model.AlphaTest;
 import dev.leadlight.pack.model.TargetSize;
+import dev.leadlight.pack.model.ViewportScale;
 import dev.leadlight.pack.model.BufferObject;
 import dev.leadlight.pack.model.ImageInformation;
 
@@ -139,6 +140,7 @@ public final class ShaderProperties {
 	// shades from the normal it is handed, so the game's factor underneath it shades twice.
 	private static final Pattern OLD_LIGHTING = Pattern.compile("^\\s*oldLighting\\s*=\\s*(.*)$");
 	private static final Pattern SIZE_BUFFER = Pattern.compile("^\\s*size\\.buffer\\.([^=\\s.]+)\\s*=\\s*(.*)$");
+	private static final Pattern SCALE = Pattern.compile("^\\s*scale\\.([^=\\s.]+)\\s*=\\s*(.*)$");
 	private static final Pattern SKY_ELEMENT = Pattern.compile("^\\s*(sun|moon|stars|sky)\\s*=\\s*(.*)$");
 	// The fifth word of that family, kept apart because it is the one that takes neither a yes nor a
 	// no: a pack writes off, fast or fancy, which are the game's own three cloud settings.
@@ -443,6 +445,12 @@ public final class ShaderProperties {
 		// Consumed here for the census only; the values come out of sizeBuffers, which walks the
 		// conditionals.
 		if (SIZE_BUFFER.matcher(line).matches()) {
+			return;
+		}
+
+		// Consumed here for the census only; the values come out of viewportScales, which walks the
+		// conditionals and applies file-local defines.
+		if (SCALE.matcher(line).matches()) {
 			return;
 		}
 
@@ -1626,6 +1634,30 @@ public final class ShaderProperties {
 	}
 
 	/**
+	 * The viewport scale a pack asks each full screen program to rasterise under, by the program
+	 * key it wrote, the last live line for a key winning.
+	 * <p>
+	 * Walked with {@link PropertiesFile#walkDefining} so conditionals and file-local {@code #define}
+	 * macros apply as they do under Iris's preprocessor ({@code ShaderProperties.java:246-265}):
+	 * Complementary guards {@code scale.composite4 = 0.4} on {@code #if MOTION_BLUR_EFFECT != 1}.
+	 * Parsed at the line so a macro redefined later in the file does not alter an earlier directive,
+	 * while an unreadable later line for the same key still replaces an earlier one as Iris's
+	 * {@code OrderBackedProperties} does.
+	 */
+	public Map<String, ScaleDirective> viewportScales(Map<String, String> defines) {
+		Map<String, ScaleDirective> scales = new LinkedHashMap<>();
+		PropertiesFile.walkDefining(this.lines, defines, (line, live) -> {
+			Matcher scale = SCALE.matcher(line);
+			if (scale.matches()) {
+				String raw = scale.group(2).trim();
+				scales.put(scale.group(1), new ScaleDirective(raw, ViewportScale.parse(raw, live)));
+			}
+		});
+
+		return scales;
+	}
+
+	/**
 	 * Where a pack takes the ping pong into its own hands, under the conditionals. One line in the
 	 * whole corpus, and a line whose value is not one of the four boolean words is not one of
 	 * these, which is where the reference leaves it too.
@@ -1764,6 +1796,14 @@ public final class ShaderProperties {
 
 	/** Whether a program swaps a target's two halves, said outright rather than inferred. */
 	public record FlipDirective(String program, String buffer, boolean value) {
+	}
+
+	/**
+	 * One live {@code scale.<program>} directive as written and parsed under the defines in force
+	 * at that line. {@code parsed} is empty when the value was unreadable, leaving {@code raw} for
+	 * the plan's diagnostic notes.
+	 */
+	public record ScaleDirective(String raw, Optional<ViewportScale> parsed) {
 	}
 
 	/**

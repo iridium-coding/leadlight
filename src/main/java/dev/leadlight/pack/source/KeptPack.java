@@ -69,7 +69,7 @@ import java.util.stream.Stream;
  * a chunk program reads, and every translation and compile after that. What it saves is the mount,
  * the listings, the file lines, the option walk, the properties parse and the flattening.
  * <p>
- * {@code -Dvitrail.keepPackOpen=false} closes every opening at its load's end, which is the road
+ * {@code -Dleadlight.keepPackOpen=false} closes every opening at its load's end, which is the road
  * before this class, and the line printed at every open names the one taken either way.
  */
 final class KeptPack {

@@ -4,6 +4,7 @@ import dev.leadlight.pack.model.TargetFormat;
 import dev.leadlight.pack.model.TargetName;
 import dev.leadlight.pack.model.TargetSize;
 import dev.leadlight.pack.model.TextureStage;
+import dev.leadlight.pack.model.ViewportScale;
 import dev.leadlight.pack.option.OptionIndex;
 import dev.leadlight.pack.option.SettingSet;
 import dev.leadlight.pack.model.BlendMode;
@@ -172,6 +173,12 @@ public final class TargetPlan {
 	 */
 	private final Map<String, List<BlendMode>> blendPerTarget;
 
+	/**
+	 * The viewport scale each full screen program asks to rasterise under, by its bare name. Only
+	 * non-full entries sit here; anything absent runs at the full target extent.
+	 */
+	private final Map<String, ViewportScale> viewportScales;
+
 	private final Set<String> inferred;
 	private final Map<String, Set<Integer>> samples;
 	private final int geometryAt;
@@ -194,6 +201,8 @@ public final class TargetPlan {
 		Blends blends = blendsOf(draft);
 		this.blend = blends.byProgram();
 		this.blendPerTarget = blends.byTarget();
+		Scales scales = scalesOf(draft);
+		this.viewportScales = scales.byProgram();
 		this.inferred = Collections.unmodifiableSet(new TreeSet<>(draft.inferred));
 		this.samples = Collections.unmodifiableMap(new LinkedHashMap<>(draft.samples));
 		this.geometryAt = draft.geometryAt;
@@ -217,7 +226,7 @@ public final class TargetPlan {
 		this.unreadable = List.copyOf(draft.unreadable);
 		this.programsRead = draft.programsRead;
 		this.expandMillis = draft.expandMillis;
-		this.notes = List.copyOf(notesFor(draft, this.ordered, this.persistent, blends));
+		this.notes = List.copyOf(notesFor(draft, this.ordered, this.persistent, blends, scales));
 	}
 
 	/**
@@ -267,6 +276,7 @@ public final class TargetPlan {
 
 		Map<String, String> defines = settings.globalDefines(options);
 		draft.blend = properties.blend(defines);
+		draft.viewportScales = properties.viewportScales(defines);
 
 		// What the pack lays over a name for each stage, which the default sampler is decided
 		// against: a picture over colortex0 stands where the target would, so the target is not
@@ -1225,7 +1235,7 @@ public final class TargetPlan {
 	}
 
 	private static List<String> notesFor(Draft draft, List<Integer> ordered, Set<Integer> persistent,
-			Blends blends) {
+			Blends blends, Scales scales) {
 		List<String> notes = new ArrayList<>(draft.directives.notes());
 		TargetDirectives directives = draft.directives;
 
@@ -1264,6 +1274,11 @@ public final class TargetPlan {
 		if (!blends.unreadable().isEmpty()) {
 			notes.add("blend directives in a form this engine does not read, left out, the programs "
 					+ "keeping what their other directives give them: " + blends.unreadable());
+		}
+
+		if (!scales.unreadable().isEmpty()) {
+			notes.add("viewport scale directives in a form this engine does not read, full viewport "
+					+ "used instead: " + scales.unreadable());
 		}
 
 		if (!blends.honoured().isEmpty()) {
@@ -1598,6 +1613,55 @@ public final class TargetPlan {
 		return Optional.ofNullable(perTarget.get(rank));
 	}
 
+	/**
+	 * What viewport scale this full screen program asks for, or {@link ViewportScale#ofFull()} when
+	 * no live {@code scale.<program>} directive moves it.
+	 */
+	public ViewportScale viewportScale(String program) {
+		return this.viewportScales.getOrDefault(TargetName.bareName(program), ViewportScale.ofFull());
+	}
+
+	/**
+	 * Resolves live {@code scale.<program>} directives for this place: bare keys apply to every
+	 * place as Iris reads them, and a place-prefixed key ({@code world0/composite4}) applies only
+	 * to that place and takes precedence over a bare key for the same program.
+	 */
+	private static Scales scalesOf(Draft draft) {
+		Map<String, ViewportScale> resolved = new LinkedHashMap<>();
+		List<String> unreadable = new ArrayList<>();
+
+		// Bare directives first so a place-qualified directive always wins regardless of file order.
+		draft.viewportScales.forEach((key, directive) -> {
+			if (key.indexOf('/') < 0) {
+				applyScale(key, key, directive, resolved, unreadable);
+			}
+		});
+		draft.viewportScales.forEach((key, directive) -> {
+			int slash = key.lastIndexOf('/');
+			if (slash >= 0 && key.substring(0, slash).equals(draft.place)) {
+				applyScale(key, key.substring(slash + 1), directive, resolved, unreadable);
+			}
+		});
+
+		return new Scales(Collections.unmodifiableMap(resolved), List.copyOf(unreadable));
+	}
+
+	private static void applyScale(String key, String bare, ShaderProperties.ScaleDirective directive,
+			Map<String, ViewportScale> resolved, List<String> unreadable) {
+		Optional<ViewportScale> parsed = directive.parsed();
+		if (parsed.isEmpty()) {
+			resolved.remove(bare);
+			unreadable.add("scale." + key + "=" + directive.raw());
+		} else if (parsed.get().full()) {
+			resolved.remove(bare);
+		} else {
+			resolved.put(bare, parsed.get());
+		}
+	}
+
+	private record Scales(Map<String, ViewportScale> byProgram, List<String> unreadable) {
+	}
+
 	private static final class Draft {
 
 		private final Map<String, List<Integer>> writes = new LinkedHashMap<>();
@@ -1634,6 +1698,7 @@ public final class TargetPlan {
 		private String place;
 		private ShaderProperties properties;
 		private List<ShaderProperties.BlendDirective> blend = List.of();
+		private Map<String, ShaderProperties.ScaleDirective> viewportScales = Map.of();
 		private TargetDirectives directives;
 		private TargetSchedule schedule;
 		private List<String> computes = List.of();

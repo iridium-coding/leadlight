@@ -33,6 +33,7 @@ import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 
 import org.joml.Matrix4fc;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -219,6 +220,9 @@ public final class EntityDraw extends FamilyDraw {
 	/** What the game binds its own entity image under, and what a pack reads as {@code gtexture}. */
 	private static final String TEXTURE = "Sampler0";
 
+	/** What Minecraft 26.3 binds the glint texture under on its six combined glint pipelines. */
+	private static final String GLINT_TEXTURE = "GlintSampler";
+
 	/**
 	 * One piece of the game's entity geometry: which pipeline it is drawn with, which program of the
 	 * pack answers for it, and what it discards at.
@@ -310,6 +314,16 @@ public final class EntityDraw extends FamilyDraw {
 			return this.pipeline == RenderPipelines.GLINT;
 		}
 
+		/** Whether this piece uses one of Minecraft 26.3's six combined inline-glint pipelines. */
+		boolean inlineGlint() {
+			return GamePipelines.inlineGlint(this.pipeline);
+		}
+
+		/** Whether this piece binds {@code ENTITY_GLINT_SPECIAL} ({@code UV3} sheeted decal UV). */
+		boolean specialGlint() {
+			return GamePipelines.specialGlint(this.pipeline);
+		}
+
 		/**
 		 * Whether this piece is the overlay that spreads over a block being mined, asked of the
 		 * PIPELINE for the reason {@link #glint} is: what it answers differently is its MESH, the game
@@ -370,8 +384,10 @@ public final class EntityDraw extends FamilyDraw {
 		 * <p>
 		 * The entity one is {@link EntityMesh}'s rather than the game's own: this is what a pipeline
 		 * of this engine's is built to bind, and it is what the game's own entity pipelines report
-		 * while the mesh carries. The rows are only ever read while it does, {@link #served} refusing
-		 * the whole family otherwise, so the two answers cannot be taken under different ones. The
+		 * while the mesh carries. Prefetch may read the rows before {@link EntityMesh#settle()} has
+		 * moved {@code carrying}, so {@link #decodable} checks against
+		 * {@link EntityMesh#carriedBinding} while {@link #served} refuses every draw until the mesh
+		 * actually carries. The
 		 * moving-block one is {@link EntityMesh}'s too and on the same terms, the three pipelines a
 		 * moving block is drawn with reporting it while the mesh carries. The others keep the game's,
 		 * their elements being untouched by any of this.
@@ -398,6 +414,11 @@ public final class EntityDraw extends FamilyDraw {
 
 			if (movingBlock()) {
 				return EntityMesh.movingBlockFormat();
+			}
+
+			if (specialGlint()) {
+				return Objects.requireNonNull(EntityMesh.glintSpecialFormat(),
+						"ENTITY_GLINT_SPECIAL pipeline without an extended format");
 			}
 
 			return crumbling() ? DefaultVertexFormat.BLOCK : EntityMesh.format();
@@ -449,6 +470,14 @@ public final class EntityDraw extends FamilyDraw {
 
 			if (text()) {
 				return VertexInputs.GLYPH;
+			}
+
+			if (specialGlint()) {
+				return VertexInputs.ENTITY_GLINT_SPECIAL;
+			}
+
+			if (inlineGlint()) {
+				return VertexInputs.ENTITY_GLINT;
 			}
 
 			return this.fullbright ? VertexInputs.ENTITY_FULLBRIGHT : VertexInputs.ENTITY;
@@ -829,7 +858,13 @@ public final class EntityDraw extends FamilyDraw {
 			RenderPipelines.ENTITY_CUTOUT_Z_OFFSET,
 			RenderPipelines.ENERGY_SWIRL,
 			GamePipelines.textBackground(),
-			GamePipelines.textBackgroundSeeThrough())
+			GamePipelines.textBackgroundSeeThrough(),
+			GamePipelines.armorCutoutNoCullGlint(),
+			GamePipelines.entitySolidGlint(),
+			GamePipelines.itemCutoutGlint(),
+			GamePipelines.itemCutoutGlintSpecial(),
+			GamePipelines.itemTranslucentGlint(),
+			GamePipelines.itemTranslucentGlintSpecial())
 			.filter(Objects::nonNull)
 			.collect(Collectors.toUnmodifiableSet());
 
@@ -919,6 +954,11 @@ public final class EntityDraw extends FamilyDraw {
 		put(new Element(RenderPipelines.ARMOR_DECAL_CUTOUT_NO_CULL, "armor_decal", ENTITIES, CUTOUT));
 		put(new Element(RenderPipelines.END_CRYSTAL_BEAM, "crystal_beam", ENTITIES, CUTOUT));
 		put(new Element(RenderPipelines.ITEM_CUTOUT, "item", ENTITIES, CUTOUT));
+		// Minecraft 26.3's opaque combined inline-glint pipelines (Iris 26.3 assignGlint).
+		putIfPresent(GamePipelines.armorCutoutNoCullGlint(), "armor_glint", ENTITIES, CUTOUT);
+		putIfPresent(GamePipelines.entitySolidGlint(), "solid_glint", ENTITIES, AlphaTest.OFF);
+		putIfPresent(GamePipelines.itemCutoutGlint(), "item_glint", ENTITIES, CUTOUT);
+		putIfPresent(GamePipelines.itemCutoutGlintSpecial(), "item_glint_special", ENTITIES, CUTOUT);
 
 		// The blending run. All of them but the swirl reach Iris through getTranslucent, which is one
 		// function and not seven rows: pipeline/IrisPipelines.java:35,36,38,39,55,56,83. The swirl is
@@ -933,6 +973,11 @@ public final class EntityDraw extends FamilyDraw {
 				CUTOUT));
 		put(new Element(RenderPipelines.ITEM_TRANSLUCENT, "item_translucent", ENTITIES_TRANSLUCENT,
 				CUTOUT));
+		// Minecraft 26.3's translucent combined inline-glint pipelines.
+		putIfPresent(GamePipelines.itemTranslucentGlint(), "item_translucent_glint",
+				ENTITIES_TRANSLUCENT, CUTOUT);
+		putIfPresent(GamePipelines.itemTranslucentGlintSpecial(), "item_translucent_glint_special",
+				ENTITIES_TRANSLUCENT, CUTOUT);
 		put(new Element(RenderPipelines.BANNER_PATTERN, "banner", ENTITIES_TRANSLUCENT, CUTOUT));
 		// The dark oval a mob is given on the ground, the game's own entity_shadow render type. Named
 		// for what it is rather than after that type: this class already draws into a shadow map, and
@@ -1277,6 +1322,13 @@ public final class EntityDraw extends FamilyDraw {
 
 	private static void put(Element element) {
 		ELEMENTS.put(element.pipeline(), element);
+	}
+
+	private static void putIfPresent(@Nullable RenderPipeline pipeline, String element,
+			String program, AlphaTest alphaTest) {
+		if (pipeline != null) {
+			put(new Element(pipeline, element, program, alphaTest));
+		}
 	}
 
 	/**
@@ -2122,11 +2174,16 @@ public final class EntityDraw extends FamilyDraw {
 		// A grayscale font sheet is handed over swizzled, which is the one place this door does not
 		// bind the game's own view: the sheet holds one channel and a pack has no IS_GRAYSCALE line
 		// to make four of it. GlyphIntensity says what it costs and where Iris does the same.
-		PreparedRenderType.Texture texture = image(prepared);
+		PreparedRenderType.Texture texture = texture(prepared, TEXTURE);
 		program.texture(texture == null ? null
 				: element.intensity() ? GlyphIntensity.view(texture.textureView())
 						: texture.textureView(),
 				texture == null ? null : texture.sampler());
+
+		PreparedRenderType.Texture glint = element.inlineGlint()
+				? texture(prepared, GLINT_TEXTURE) : null;
+		program.glintTexture(glint == null ? null : glint.textureView(),
+				glint == null ? null : glint.sampler());
 
 		GraphicsApi.setPipeline(this.open, this.bound);
 		scissor(prepared.scissorState());
@@ -2382,10 +2439,10 @@ public final class EntityDraw extends FamilyDraw {
 		}
 	}
 
-	/** The image the game was going to draw this piece with, or null where it binds none. */
-	private static PreparedRenderType.Texture image(PreparedRenderType prepared) {
+	/** One texture the game prepared for this draw under {@code name}, or null where absent. */
+	private static PreparedRenderType.Texture texture(PreparedRenderType prepared, String name) {
 		for (PreparedRenderType.Texture texture : prepared.textures()) {
-			if (TEXTURE.equals(texture.name())) {
+			if (name.equals(texture.name())) {
 				return texture;
 			}
 		}
@@ -2574,9 +2631,18 @@ public final class EntityDraw extends FamilyDraw {
 	 * ({@code :55}). Written without its format tabulated, either row would claim the entity mesh,
 	 * which {@link Element#format} answers for any pipeline no table names, and this gate would
 	 * catch it.
+	 * <p>
+	 * <strong>Checked against {@link EntityMesh#carriedBinding} over the pipeline's declared format,
+	 * not the live {@code carrying}-gated getter.</strong> Family prefetch runs at startup, on pack
+	 * selection in the main menu, and off-thread right after an in-world toggle before Sodium's next
+	 * {@code initRenderer} settles {@code EntityMesh}. Checking the live getter there sees the
+	 * unextended game format, logs false mismatches for every entity and moving-block row, and skips
+	 * warming the whole family. Actual draws remain gated on {@link EntityMesh#carrying()} in
+	 * {@link #served}.
 	 */
-	private static boolean decodable(Element element) {
-		VertexFormat format = element.pipeline().getVertexFormatBinding(0);
+	static boolean decodable(Element element) {
+		VertexFormat declared = GraphicsApi.declaredVertexFormat(element.pipeline(), 0);
+		VertexFormat format = EntityMesh.carriedBinding(element.pipeline(), declared);
 		if (element.format().equals(format)) {
 			return true;
 		}
@@ -2585,6 +2651,17 @@ public final class EntityDraw extends FamilyDraw {
 				+ "game keeps its own shader for it", element.element(), format, element.format());
 
 		return false;
+	}
+
+	/** Every primary row {@link #readPrograms} validates through {@link #decodable}, for tests. */
+	static List<Element> checkedElements() {
+		List<Element> all = new ArrayList<>(ELEMENTS.size() + FIXED.size() + 2);
+		all.addAll(ELEMENTS.values());
+		all.addAll(FIXED.values());
+		all.add(GLINT_EARLY);
+		all.add(CRUMBLING_EARLY);
+
+		return List.copyOf(all);
 	}
 
 	/**

@@ -1,6 +1,7 @@
 package dev.leadlight.render;
 
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.renderer.RenderPipelines;
 
 import org.jspecify.annotations.Nullable;
@@ -51,5 +52,58 @@ public final class GamePipelines {
 	/** The weather that writes depth, which the game picks under its improved transparency. */
 	public static @Nullable RenderPipeline weatherDepthWrite() {
 		return RenderPipelines.WEATHER_DEPTH_WRITE;
+	}
+
+	/**
+	 * False: this game draws enchantment glints in a separate pass using {@code RenderPipelines.GLINT}
+	 * rather than inline inside entity and item shaders.
+	 */
+	public static boolean inlineGlint() {
+		return false;
+	}
+
+	/** Null: Minecraft 26.2 has no combined glint pipelines. */
+	public static @Nullable RenderPipeline armorCutoutNoCullGlint() {
+		return null;
+	}
+
+	/** Null: Minecraft 26.2 has no combined glint pipelines. */
+	public static @Nullable RenderPipeline entitySolidGlint() {
+		return null;
+	}
+
+	/** Null: Minecraft 26.2 has no combined glint pipelines. */
+	public static @Nullable RenderPipeline itemCutoutGlint() {
+		return null;
+	}
+
+	/** Null: Minecraft 26.2 has no combined glint pipelines. */
+	public static @Nullable RenderPipeline itemCutoutGlintSpecial() {
+		return null;
+	}
+
+	/** Null: Minecraft 26.2 has no combined glint pipelines. */
+	public static @Nullable RenderPipeline itemTranslucentGlint() {
+		return null;
+	}
+
+	/** Null: Minecraft 26.2 has no combined glint pipelines. */
+	public static @Nullable RenderPipeline itemTranslucentGlintSpecial() {
+		return null;
+	}
+
+	/** False: Minecraft 26.2 has no combined glint pipelines. */
+	public static boolean inlineGlint(RenderPipeline pipeline) {
+		return false;
+	}
+
+	/** False: Minecraft 26.2 has no {@code ENTITY_GLINT_SPECIAL} pipelines. */
+	public static boolean specialGlint(RenderPipeline pipeline) {
+		return false;
+	}
+
+	/** Null: Minecraft 26.2 has no {@code DefaultVertexFormat.ENTITY_GLINT_SPECIAL}. */
+	public static @Nullable VertexFormat entityGlintSpecialFormat() {
+		return null;
 	}
 }

@@ -44,7 +44,7 @@
 	"options.leadlight.too_many_files": "无法导入多个光影设置文件！",
 	"options.leadlight.imported_settings": "已从\"%s\"导入光影设置",
 	"options.leadlight.failed_import": "导入光影设置文件\"%s\"失败",
-	"options.leadlight.forced": "由vitrail/options.txt强制指定：%s",
+	"options.leadlight.forced": "由leadlight/options.txt强制指定：%s",
 	"options.leadlight.removed": "此后端无法构建而被移除的渲染通道：%s",
 	"options.leadlight.error": "%s",
 	"options.leadlight.no_pack": "未加载光影包",

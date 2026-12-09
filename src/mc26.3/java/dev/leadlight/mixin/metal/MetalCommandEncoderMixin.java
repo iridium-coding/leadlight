@@ -1,16 +1,25 @@
 package dev.leadlight.mixin.metal;
 
 import com.metallum.render.LeadlightMetalBridge;
+import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.backend.api.RenderPassBackend;
 import dev.leadlight.metal.MetalEncoderAccess;
+import dev.leadlight.metal.MetalViewport;
 import dev.leadlight.render.MipmapCommands;
 import io.github.kokodio.metaljvm.metal.MTLBlitCommandEncoder;
 import io.github.kokodio.metaljvm.metal.MTLCommandBuffer;
 import io.github.kokodio.metaljvm.metal.MTLFence;
 import io.github.kokodio.metaljvm.metal.MTLTexture;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.lang.foreign.MemorySegment;
 
@@ -20,11 +29,18 @@ import java.lang.foreign.MemorySegment;
  * itself, so the encoder half of the 26.2 build's multiple target support has no counterpart here.
  */
 @Mixin(targets = "com.metallum.render.MetalCommandEncoder", remap = false)
-public abstract class MetalCommandEncoderMixin implements MetalEncoderAccess, MipmapCommands {
+public abstract class MetalCommandEncoderMixin
+		implements MetalEncoderAccess, MipmapCommands, MetalViewport.Encoder {
 
 	@Shadow
 	@Final
 	private MTLFence fence;
+
+	@Unique
+	private MetalViewport.@Nullable Pass leadlight$openPass;
+
+	@Unique
+	private boolean leadlight$viewportModified;
 
 	@Shadow
 	abstract void endEncoder();
@@ -34,6 +50,25 @@ public abstract class MetalCommandEncoderMixin implements MetalEncoderAccess, Mi
 
 	@Shadow
 	abstract MTLBlitCommandEncoder blitCommandEncoder();
+
+	@Inject(method = "createRenderPass", at = @At("RETURN"), require = 1)
+	private void leadlight$trackRenderPass(RenderPassDescriptor descriptor,
+			CallbackInfoReturnable<RenderPassBackend> callback) {
+		if (callback.getReturnValue() instanceof MetalViewport.Pass viewportPass) {
+			viewportPass.leadlight$viewportEncoder(this);
+			this.leadlight$openPass = viewportPass;
+		}
+	}
+
+	@Inject(method = "submitRenderPass", at = @At("TAIL"), require = 1)
+	private void leadlight$passSubmitted(CallbackInfo callback) {
+		this.leadlight$openPass = null;
+	}
+
+	@Inject(method = "endEncoder", at = @At("TAIL"), require = 1)
+	private void leadlight$ended(CallbackInfo callback) {
+		this.leadlight$viewportModified = false;
+	}
 
 	@Override
 	public MemorySegment leadlight$fence() {
@@ -74,9 +109,23 @@ public abstract class MetalCommandEncoderMixin implements MetalEncoderAccess, Mi
 		return true;
 	}
 
-	/** The pass's Metal encoder is opened lazily at its first draw, so there is none to move yet. */
 	@Override
-	public boolean leadlight$viewport(int width, int height) {
-		return false;
+	public boolean leadlight$viewport(int x, int y, int width, int height) {
+		if (this.leadlight$openPass == null || width <= 0 || height <= 0) {
+			return false;
+		}
+
+		this.leadlight$openPass.leadlight$setViewport(x, y, width, height);
+		return true;
+	}
+
+	@Override
+	public boolean leadlight$viewportModified() {
+		return this.leadlight$viewportModified;
+	}
+
+	@Override
+	public void leadlight$markViewportModified(boolean modified) {
+		this.leadlight$viewportModified = modified;
 	}
 }

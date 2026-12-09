@@ -6,5 +6,8 @@
 	"injectors": {
 		"defaultRequire": 0
 	},
-	"client": []
+	"client": [
+		"DhRenderingApiMixin",
+		"DhTerrainRendererMixin"
+	]
 }

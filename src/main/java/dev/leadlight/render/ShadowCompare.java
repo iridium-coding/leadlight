@@ -78,7 +78,7 @@ public final class ShadowCompare {
 	/**
 	 * Puts the translation on the arithmetic road when somebody asked for it, and back off it when
 	 * they stopped asking: a file {@code leadlight/soft-shadow-compare} in the game directory, or
-	 * {@code -Dvitrail.softShadowCompare=true}. Called before a pack is read, every time one is,
+	 * {@code -Dleadlight.softShadowCompare=true}. Called before a pack is read, every time one is,
 	 * so removing the file and reloading undoes it without a restart. The trade cannot be watched
 	 * from inside, a comparison bound wrong handing back a credible fraction rather than an error,
 	 * so an image that comes right with this on has named the comparison sampler in one launch,

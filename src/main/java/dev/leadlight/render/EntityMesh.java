@@ -1,5 +1,6 @@
 package dev.leadlight.render;
 
+import dev.leadlight.HostReport;
 import dev.leadlight.glsl.EntityVertex;
 import dev.leadlight.glsl.MovingBlockVertex;
 import dev.leadlight.Leadlight;
@@ -104,7 +105,17 @@ public final class EntityMesh {
 	 * state, and Sodium hands every format a global id at construction
 	 * ({@code mixin/core/render/VertexFormatMixin}), which its serializer registry keys its cache on.
 	 */
-	private static final VertexFormat FORMAT = extend();
+	private static final VertexFormat FORMAT = extend(DefaultVertexFormat.ENTITY);
+
+	/**
+	 * The game's {@code ENTITY_GLINT_SPECIAL} format (Minecraft 26.3+) with the same three elements
+	 * appended after its seven, or null on Minecraft 26.2 where that format does not exist.
+	 * <p>
+	 * The three appended elements go LAST — after {@code UV3} and {@code Normal} — rather than
+	 * before {@code UV3} as in Iris, so that the game's own {@code core/item} shader keeps every
+	 * vanilla element at its original location when a fallback draw binds this format.
+	 */
+	private static final @Nullable VertexFormat GLINT_SPECIAL_FORMAT = extendGlintSpecial();
 
 	/**
 	 * The mesh a moving block is built from while the entity mesh carries, which is Iris's terrain
@@ -115,8 +126,12 @@ public final class EntityMesh {
 	 */
 	private static final VertexFormat MOVING_BLOCK_FORMAT = extendMovingBlock();
 
-	/** The answer in force, which only {@link #settle()} moves. */
-	private static boolean carrying;
+	/**
+	 * The answer in force, which only {@link #settle()} moves. Volatile because
+	 * {@code RenderPipelineMixin} reads it from worker threads when pipelines compile off the render
+	 * thread.
+	 */
+	private static volatile boolean carrying;
 
 	/**
 	 * Whether the answer has ever been said out loud, kept apart from {@link #carrying} because the
@@ -130,7 +145,7 @@ public final class EntityMesh {
 	 * for the rest of the session. The refusal is the device's answer to a fixed format, so every
 	 * later load that asks for the wider mesh would rebuild the world only to be refused again.
 	 */
-	private static boolean widerRefused;
+	private static volatile boolean widerRefused;
 
 	/**
 	 * Whether a rebuild has already been asked for and not yet answered, so that one load asks for
@@ -163,6 +178,13 @@ public final class EntityMesh {
 	}
 
 	/**
+	 * The extended {@code ENTITY_GLINT_SPECIAL} format on Minecraft 26.3+, or null on Minecraft 26.2.
+	 */
+	public static @Nullable VertexFormat glintSpecialFormat() {
+		return GLINT_SPECIAL_FORMAT;
+	}
+
+	/**
 	 * The extended format of a moving block, whether or not it is in force, for the reason
 	 * {@link #format()} is handed out that way.
 	 */
@@ -176,10 +198,15 @@ public final class EntityMesh {
 	}
 
 	/**
-	 * What a binding of {@code pipeline} declared as {@code declared} really is while the mesh
-	 * carries: this format wherever the game declares its own entity one, the moving-block format
-	 * wherever one of the game's three moving-block pipelines declares the block one, and
-	 * {@code declared} everywhere else.
+	 * What a binding of {@code pipeline} declared as {@code declared} becomes once the mesh carries:
+	 * this format wherever the game declares its own entity one, the moving-block format wherever
+	 * one of the game's three moving-block pipelines declares the block one, and {@code declared}
+	 * everywhere else.
+	 * <p>
+	 * Unconditional on {@link #carrying}: {@link #binding} is this behind that gate, while
+	 * {@code EntityDraw.decodable} and {@code RenderPipelineMixin}'s cached binding table ask this
+	 * directly so pack prefetch and worker compiles do not depend on whether {@link #settle()} has
+	 * already run.
 	 * <p>
 	 * By identity and not by equality, because that is the question: a pipeline of this engine's own
 	 * already binds one of the two extended formats and must be handed straight back, and it is a
@@ -192,22 +219,34 @@ public final class EntityMesh {
 	 * draw. What it costs: another pipeline declaring the block format, the beacon beam among them,
 	 * hands a pack the prologue's stand-ins for those elements rather than computed ones.
 	 */
-	public static @Nullable VertexFormat binding(RenderPipeline pipeline,
+	public static @Nullable VertexFormat carriedBinding(RenderPipeline pipeline,
 			@Nullable VertexFormat declared) {
-		if (!carrying) {
-			return declared;
-		}
-
 		@SuppressWarnings("ReferenceEquality")
 		boolean entity = declared == DefaultVertexFormat.ENTITY;
 		if (entity) {
 			return FORMAT;
 		}
 
+		VertexFormat gameSpecial = GamePipelines.entityGlintSpecialFormat();
+		@SuppressWarnings("ReferenceEquality")
+		boolean glintSpecial = gameSpecial != null && declared == gameSpecial;
+		if (glintSpecial) {
+			return GLINT_SPECIAL_FORMAT;
+		}
+
 		@SuppressWarnings("ReferenceEquality")
 		boolean block = declared == DefaultVertexFormat.BLOCK;
 
 		return block && movingBlock(pipeline) ? MOVING_BLOCK_FORMAT : declared;
+	}
+
+	/**
+	 * What a binding of {@code pipeline} declared as {@code declared} really is right now:
+	 * {@link #carriedBinding} while the mesh carries, and {@code declared} otherwise.
+	 */
+	public static @Nullable VertexFormat binding(RenderPipeline pipeline,
+			@Nullable VertexFormat declared) {
+		return carrying ? carriedBinding(pipeline, declared) : declared;
 	}
 
 	/**
@@ -269,6 +308,34 @@ public final class EntityMesh {
 				asked ? "and did not" : "and did", EntityVertex.APPENDED);
 		minecraft.levelExtractor.allChanged();
 		rebuildAsked = true;
+	}
+
+	/**
+	 * Settles the entity mesh while no world is loaded (startup and main-menu pack changes), on the
+	 * render thread outside any render pass.
+	 * <p>
+	 * When a player has a pack configured at startup or picks one in the title screen, settling here
+	 * compiles the game's entity pipelines at the carried stride before any world is entered so world
+	 * join does not pay that recompile, and so a device refusal ({@link #widerRefused}) is known
+	 * before the family warmup starts. In a running world this does nothing and leaves settling to
+	 * Sodium's {@code initRenderer}, where chunk and entity meshes move together on the frame
+	 * boundary.
+	 */
+	static void settleIfNoLevel() {
+		if (HostReport.otherBackend()) {
+			return;
+		}
+
+		Minecraft minecraft = Minecraft.getInstance();
+		if (minecraft == null || minecraft.level != null) {
+			return;
+		}
+
+		if (RenderSystem.tryGetDevice() == null || !RenderSystem.isOnRenderThread()) {
+			return;
+		}
+
+		settle();
 	}
 
 	/**
@@ -408,9 +475,9 @@ public final class EntityMesh {
 	 * which is what the game spells {@code Normal} as and what the fourth component being a
 	 * handedness needs. Each is a whole number of words wide, which a vertex has to stay.
 	 */
-	private static VertexFormat extend() {
-		VertexFormat.Builder builder = VertexFormat.builder(DefaultVertexFormat.ENTITY.getStepRate());
-		for (VertexFormatElement element : DefaultVertexFormat.ENTITY.getElements()) {
+	private static VertexFormat extend(VertexFormat base) {
+		VertexFormat.Builder builder = VertexFormat.builder(base.getStepRate());
+		for (VertexFormatElement element : base.getElements()) {
 			builder.addAttribute(element.name(), element.format());
 		}
 
@@ -418,6 +485,12 @@ public final class EntityMesh {
 				.addAttribute(EntityVertex.MID_TEX_COORD, GpuFormat.RG32_FLOAT)
 				.addAttribute(EntityVertex.TANGENT, GpuFormat.RGBA8_SNORM)
 				.build();
+	}
+
+	private static @Nullable VertexFormat extendGlintSpecial() {
+		VertexFormat base = GamePipelines.entityGlintSpecialFormat();
+
+		return base == null ? null : extend(base);
 	}
 
 	/**

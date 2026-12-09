@@ -44,7 +44,7 @@
 	"options.leadlight.too_many_files": "Não é possível importar várias configurações de sombreadores ao mesmo tempo!",
 	"options.leadlight.imported_settings": "As configurações do sombreadores foram importadas de \"%s\"",
 	"options.leadlight.failed_import": "Falha ao importar o arquivo de configurações do sombreadores \"%s\"",
-	"options.leadlight.forced": "Forçadas por vitrail/options.txt: %s",
+	"options.leadlight.forced": "Forçadas por leadlight/options.txt: %s",
 	"options.leadlight.removed": "Passagens que este backend não consegue construir, removidas: %s",
 	"options.leadlight.error": "%s",
 	"options.leadlight.no_pack": "Nenhum pacote de sombreadores carregado",

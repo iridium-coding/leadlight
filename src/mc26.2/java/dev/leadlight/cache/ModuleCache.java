@@ -115,7 +115,7 @@ import java.util.stream.Stream;
  * nothing saying so. A release build carries no commit, because a player's store is worth keeping
  * across every jar of one version and nothing but a release changes what those jars compile.
  * <p>
- * {@code -Dvitrail.moduleCache=false} turns the whole thing off, and the line is still printed, so
+ * {@code -Dleadlight.moduleCache=false} turns the whole thing off, and the line is still printed, so
  * one jar answers the question in both directions.
  */
 public final class ModuleCache {

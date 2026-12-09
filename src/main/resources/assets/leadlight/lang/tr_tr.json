@@ -44,7 +44,7 @@
 	"options.leadlight.too_many_files": "Birden fazla Shader Ayar dosyaları içeriye aktarılamaz!",
 	"options.leadlight.imported_settings": "\"%s\"'den Shader Ayarları içeriye aktarıldı",
 	"options.leadlight.failed_import": "\"%s\" Shader Ayar dosyasının içeriye aktarımı başarısız",
-	"options.leadlight.forced": "vitrail/options.txt tarafından zorlanan: %s",
+	"options.leadlight.forced": "leadlight/options.txt tarafından zorlanan: %s",
 	"options.leadlight.removed": "Bu arka ucun oluşturamadığı, çıkarılan geçişler: %s",
 	"options.leadlight.error": "%s",
 	"options.leadlight.no_pack": "Yüklü bir shader paketi yok",

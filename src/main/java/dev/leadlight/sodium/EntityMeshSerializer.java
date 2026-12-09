@@ -4,8 +4,10 @@ import dev.leadlight.glsl.EntityVertex;
 import dev.leadlight.render.EntityFrame;
 import dev.leadlight.render.EntityIdentifiers;
 import dev.leadlight.render.EntityMesh;
+import dev.leadlight.render.GamePipelines;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.caffeinemc.mods.sodium.api.vertex.serializer.VertexSerializer;
 import net.caffeinemc.mods.sodium.api.vertex.serializer.VertexSerializerRegistry;
 
@@ -45,19 +47,19 @@ import java.util.Objects;
  */
 public final class EntityMeshSerializer implements VertexSerializer {
 
-	/** What Sodium writes, which is the game's own entity vertex. */
-	private static final int WRITTEN = DefaultVertexFormat.ENTITY.getVertexSize();
+	/** What Sodium writes, which is the game's own vertex format. */
+	private final int written;
 
 	/** What this engine binds, which is that plus the three elements. */
-	private static final int CARRIED = EntityMesh.format().getVertexSize();
+	private final int carried;
 
 	/** Where the identifiers start inside one of those, taken off the format rather than counted. */
-	private static final int IDENTIFIERS = carried(EntityVertex.IDENTIFIERS);
+	private final int identifiers;
 
 	/** And the middle of the sprite, and the tangent, which are the other two this engine appends. */
-	private static final int MID_TEX_COORD = carried(EntityVertex.MID_TEX_COORD);
+	private final int midTexCoord;
 
-	private static final int TANGENT = carried(EntityVertex.TANGENT);
+	private final int tangent;
 
 	/**
 	 * Where the three the polygon is worked out from sit inside what Sodium wrote. Off the game's own
@@ -65,25 +67,27 @@ public final class EntityMeshSerializer implements VertexSerializer {
 	 * or a texture coordinate a fixed number of bytes in would be a literal to keep in step with a
 	 * layout this engine does not own.
 	 */
-	private static final int POSITION = written("Position");
+	private final int position;
 
-	private static final int TEX_COORD = written("UV0");
+	private final int texCoord;
 
-	private static final int NORMAL = written("Normal");
+	private final int normal;
 
-	private EntityMeshSerializer() {
+	private EntityMeshSerializer(VertexFormat writtenFormat, VertexFormat carriedFormat) {
+		this.written = writtenFormat.getVertexSize();
+		this.carried = carriedFormat.getVertexSize();
+		this.identifiers = offsetOf(carriedFormat, EntityVertex.IDENTIFIERS);
+		this.midTexCoord = offsetOf(carriedFormat, EntityVertex.MID_TEX_COORD);
+		this.tangent = offsetOf(carriedFormat, EntityVertex.TANGENT);
+		this.position = offsetOf(writtenFormat, "Position");
+		this.texCoord = offsetOf(writtenFormat, "UV0");
+		this.normal = offsetOf(writtenFormat, "Normal");
 	}
 
-	/** Where one element of the mesh this engine binds starts inside a vertex of it. */
-	private static int carried(String element) {
-		return Objects.requireNonNull(EntityMesh.format().getElement(element),
-				"The entity mesh was built without " + element).offset();
-	}
-
-	/** The same for the game's own format, which is what Sodium hands over. */
-	private static int written(String element) {
-		return Objects.requireNonNull(DefaultVertexFormat.ENTITY.getElement(element),
-				"The game's entity format has no " + element).offset();
+	/** Where one element starts inside a vertex format. */
+	private static int offsetOf(VertexFormat format, String element) {
+		return Objects.requireNonNull(format.getElement(element),
+				format + " was built without " + element).offset();
 	}
 
 	/**
@@ -94,10 +98,22 @@ public final class EntityMeshSerializer implements VertexSerializer {
 	 * the pack is first read. Nothing here depends on a pack being loaded: the pair is a fact about
 	 * two formats, and the answer to whether the mesh carries anything is
 	 * {@code EntityMesh.carrying}'s alone.
+	 * <p>
+	 * On Minecraft 26.3+, the {@code ENTITY_GLINT_SPECIAL} pair is registered alongside
+	 * {@code ENTITY} so any Sodium version pushing special-glint vertices through
+	 * {@code VertexBufferWriter} fills the three appended elements rather than leaving arena bytes.
 	 */
 	public static void register() {
-		VertexSerializerRegistry.instance().registerSerializer(DefaultVertexFormat.ENTITY,
-				EntityMesh.format(), new EntityMeshSerializer());
+		VertexSerializerRegistry registry = VertexSerializerRegistry.instance();
+		registry.registerSerializer(DefaultVertexFormat.ENTITY, EntityMesh.format(),
+				new EntityMeshSerializer(DefaultVertexFormat.ENTITY, EntityMesh.format()));
+
+		VertexFormat gameSpecial = GamePipelines.entityGlintSpecialFormat();
+		VertexFormat extendedSpecial = EntityMesh.glintSpecialFormat();
+		if (gameSpecial != null && extendedSpecial != null) {
+			registry.registerSerializer(gameSpecial, extendedSpecial,
+					new EntityMeshSerializer(gameSpecial, extendedSpecial));
+		}
 	}
 
 	/**
@@ -131,54 +147,54 @@ public final class EntityMeshSerializer implements VertexSerializer {
 		long from = written;
 		long into = carried;
 		for (int quad = 0; quad < quads; quad++) {
-			long second = from + WRITTEN;
-			long third = second + WRITTEN;
-			long fourth = third + WRITTEN;
+			long second = from + this.written;
+			long third = second + this.written;
+			long fourth = third + this.written;
 
-			int normal = MemoryUtil.memGetInt(from + NORMAL);
-			float midU = (MemoryUtil.memGetFloat(from + TEX_COORD)
-					+ MemoryUtil.memGetFloat(second + TEX_COORD)
-					+ MemoryUtil.memGetFloat(third + TEX_COORD)
-					+ MemoryUtil.memGetFloat(fourth + TEX_COORD)) * 0.25F;
-			float midV = (MemoryUtil.memGetFloat(from + TEX_COORD + 4L)
-					+ MemoryUtil.memGetFloat(second + TEX_COORD + 4L)
-					+ MemoryUtil.memGetFloat(third + TEX_COORD + 4L)
-					+ MemoryUtil.memGetFloat(fourth + TEX_COORD + 4L)) * 0.25F;
+			int normal = MemoryUtil.memGetInt(from + this.normal);
+			float midU = (MemoryUtil.memGetFloat(from + this.texCoord)
+					+ MemoryUtil.memGetFloat(second + this.texCoord)
+					+ MemoryUtil.memGetFloat(third + this.texCoord)
+					+ MemoryUtil.memGetFloat(fourth + this.texCoord)) * 0.25F;
+			float midV = (MemoryUtil.memGetFloat(from + this.texCoord + 4L)
+					+ MemoryUtil.memGetFloat(second + this.texCoord + 4L)
+					+ MemoryUtil.memGetFloat(third + this.texCoord + 4L)
+					+ MemoryUtil.memGetFloat(fourth + this.texCoord + 4L)) * 0.25F;
 			int tangent = EntityFrame.tangent(EntityFrame.unpack(normal, 0),
 					EntityFrame.unpack(normal, 1), EntityFrame.unpack(normal, 2), false,
-					MemoryUtil.memGetFloat(from + POSITION),
-					MemoryUtil.memGetFloat(from + POSITION + 4L),
-					MemoryUtil.memGetFloat(from + POSITION + 8L),
-					MemoryUtil.memGetFloat(from + TEX_COORD),
-					MemoryUtil.memGetFloat(from + TEX_COORD + 4L),
-					MemoryUtil.memGetFloat(second + POSITION),
-					MemoryUtil.memGetFloat(second + POSITION + 4L),
-					MemoryUtil.memGetFloat(second + POSITION + 8L),
-					MemoryUtil.memGetFloat(second + TEX_COORD),
-					MemoryUtil.memGetFloat(second + TEX_COORD + 4L),
-					MemoryUtil.memGetFloat(third + POSITION),
-					MemoryUtil.memGetFloat(third + POSITION + 4L),
-					MemoryUtil.memGetFloat(third + POSITION + 8L),
-					MemoryUtil.memGetFloat(third + TEX_COORD),
-					MemoryUtil.memGetFloat(third + TEX_COORD + 4L));
+					MemoryUtil.memGetFloat(from + this.position),
+					MemoryUtil.memGetFloat(from + this.position + 4L),
+					MemoryUtil.memGetFloat(from + this.position + 8L),
+					MemoryUtil.memGetFloat(from + this.texCoord),
+					MemoryUtil.memGetFloat(from + this.texCoord + 4L),
+					MemoryUtil.memGetFloat(second + this.position),
+					MemoryUtil.memGetFloat(second + this.position + 4L),
+					MemoryUtil.memGetFloat(second + this.position + 8L),
+					MemoryUtil.memGetFloat(second + this.texCoord),
+					MemoryUtil.memGetFloat(second + this.texCoord + 4L),
+					MemoryUtil.memGetFloat(third + this.position),
+					MemoryUtil.memGetFloat(third + this.position + 4L),
+					MemoryUtil.memGetFloat(third + this.position + 8L),
+					MemoryUtil.memGetFloat(third + this.texCoord),
+					MemoryUtil.memGetFloat(third + this.texCoord + 4L));
 
 			for (int corner = 0; corner < 4; corner++) {
 				copy(from, into, entity, blockEntity, item);
-				MemoryUtil.memPutFloat(into + MID_TEX_COORD, midU);
-				MemoryUtil.memPutFloat(into + MID_TEX_COORD + 4L, midV);
-				MemoryUtil.memPutInt(into + TANGENT, tangent);
-				from += WRITTEN;
-				into += CARRIED;
+				MemoryUtil.memPutFloat(into + this.midTexCoord, midU);
+				MemoryUtil.memPutFloat(into + this.midTexCoord + 4L, midV);
+				MemoryUtil.memPutInt(into + this.tangent, tangent);
+				from += this.written;
+				into += this.carried;
 			}
 		}
 
 		for (int vertex = quads << 2; vertex < vertices; vertex++) {
 			copy(from, into, entity, blockEntity, item);
-			MemoryUtil.memPutFloat(into + MID_TEX_COORD, 0.0F);
-			MemoryUtil.memPutFloat(into + MID_TEX_COORD + 4L, 0.0F);
-			MemoryUtil.memPutInt(into + TANGENT, EntityFrame.FLAT);
-			from += WRITTEN;
-			into += CARRIED;
+			MemoryUtil.memPutFloat(into + this.midTexCoord, 0.0F);
+			MemoryUtil.memPutFloat(into + this.midTexCoord + 4L, 0.0F);
+			MemoryUtil.memPutInt(into + this.tangent, EntityFrame.FLAT);
+			from += this.written;
+			into += this.carried;
 		}
 	}
 
@@ -190,11 +206,11 @@ public final class EntityMeshSerializer implements VertexSerializer {
 	 * where the format put it whichever way round the machine is. The fourth lane is a lane of the
 	 * element like the other three and is written at nought rather than left.
 	 */
-	private static void copy(long from, long into, short entity, short blockEntity, short item) {
-		MemoryUtil.memCopy(from, into, WRITTEN);
-		MemoryUtil.memPutShort(into + IDENTIFIERS, entity);
-		MemoryUtil.memPutShort(into + IDENTIFIERS + 2L, blockEntity);
-		MemoryUtil.memPutShort(into + IDENTIFIERS + 4L, item);
-		MemoryUtil.memPutShort(into + IDENTIFIERS + 6L, (short) 0);
+	private void copy(long from, long into, short entity, short blockEntity, short item) {
+		MemoryUtil.memCopy(from, into, this.written);
+		MemoryUtil.memPutShort(into + this.identifiers, entity);
+		MemoryUtil.memPutShort(into + this.identifiers + 2L, blockEntity);
+		MemoryUtil.memPutShort(into + this.identifiers + 4L, item);
+		MemoryUtil.memPutShort(into + this.identifiers + 6L, (short) 0);
 	}
 }

@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * variable it never wrote, and the variable is then found in the module rather than guessed at.
  * <p>
  * A file {@code leadlight/raw-locals} in the game directory, read again at every pack load, or
- * {@code -Dvitrail.rawLocals=true}, read once at start. It changes the bytes every compiled
+ * {@code -Dleadlight.rawLocals=true}, read once at start. It changes the bytes every compiled
  * module is made of, so it is part of the module cache's key: the two states keep two sets of
  * blobs and neither is ever served for the other. The state a compile runs under is taken once,
  * at the head of the compile, and both the key and the patch read that one snapshot: a worker
@@ -149,7 +149,7 @@ public final class RawLocals {
 		long values = VALUES.getAndSet(0L);
 		if (armed) {
 			Leadlight.logger().warn("Uninitialised variables left RAW, asked for by leadlight/{} or by "
-					+ "-Dvitrail.rawLocals ({} modules built this load, none walked): a pack reading "
+					+ "-Dleadlight.rawLocals ({} modules built this load, none walked): a pack reading "
 					+ "one before writing it gets whatever the register held here and zero under "
 					+ "Iris; remove the file to go back", ARM_FILE, compiled);
 

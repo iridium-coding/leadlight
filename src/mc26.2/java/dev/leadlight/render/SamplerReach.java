@@ -70,7 +70,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * the list it is dropped from is the one {@link ComputeShader} appends storage images to and only
  * names the reflection gave as sampled images are candidates.
  * <p>
- * {@code -Dvitrail.declaredSamplers=true} puts the whole declared list back, which is what every
+ * {@code -Dleadlight.declaredSamplers=true} puts the whole declared list back, which is what every
  * layout carried before this existed. It is the A/B this pass is measured with, one jar and two
  * launches, and like the other two switches over the same bytes it goes into the module cache's
  * key: the two states reflect the same text into different tables, so a blob built under one must
@@ -157,7 +157,7 @@ public final class SamplerReach {
 		long dropped = DROPPED.getAndSet(0L);
 		if (DECLARED) {
 			Leadlight.logger().warn("Every DECLARED sampler given a binding, asked for by "
-					+ "-Dvitrail.declaredSamplers ({} modules built this load, none walked): a pack "
+					+ "-Dleadlight.declaredSamplers ({} modules built this load, none walked): a pack "
 					+ "whose shared include declares more samplers than a stage reads is numbered "
 					+ "past Metal's sixteen slots, which on Apple hardware takes an allocated set or is "
 					+ "refused",

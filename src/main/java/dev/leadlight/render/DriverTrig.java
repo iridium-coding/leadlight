@@ -23,7 +23,7 @@ import java.nio.file.Path;
  * under test is the smallest part of it. So both states are in this jar, a pack load apart, and a
  * measurement is two readings in one world with one thing between them.
  * <p>
- * A file {@code leadlight/driver-trig} in the game directory, or {@code -Dvitrail.driverTrig=true}.
+ * A file {@code leadlight/driver-trig} in the game directory, or {@code -Dleadlight.driverTrig=true}.
  * Read again at every pack load, so the reload key is the whole gesture, and the state is written
  * to the log BOTH WAYS at every load that installs a chain: a switch that says nothing when it is
  * off leaves every reading taken without a line unable to name the state it belongs to, and that
@@ -70,7 +70,7 @@ public final class DriverTrig {
 		int sites = GlslTranslator.trigSites();
 		if (armed) {
 			Leadlight.logger().warn("Every sin and cos of this pack is left to the DRIVER, asked for "
-					+ "by leadlight/{} or by -Dvitrail.driverTrig, over {} call sites. A large "
+					+ "by leadlight/{} or by -Dleadlight.driverTrig, over {} call sites. A large "
 					+ "argument sheds its low bits there, which is what the engine's own reduction "
 					+ "was written against; remove it to go back", ARM_FILE, sites);
 			return;

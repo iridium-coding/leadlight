@@ -44,7 +44,7 @@
 	"options.leadlight.too_many_files": "Не вдається імпортувати декілька файлів налаштувань шейдерів!",
 	"options.leadlight.imported_settings": "Імпортовано налаштування шейдерів із \"%s\"",
 	"options.leadlight.failed_import": "Не вдалося імпортувати файл налаштувань шейдера \"%s\"",
-	"options.leadlight.forced": "Задано примусово у vitrail/options.txt: %s",
+	"options.leadlight.forced": "Задано примусово у leadlight/options.txt: %s",
 	"options.leadlight.removed": "Проходи, які цей бекенд не може зібрати, вилучено: %s",
 	"options.leadlight.error": "%s",
 	"options.leadlight.no_pack": "Пакет шейдерів не завантажено",

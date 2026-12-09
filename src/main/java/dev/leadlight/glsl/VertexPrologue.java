@@ -146,7 +146,7 @@ public final class VertexPrologue {
 	public static String elementType(String element) {
 		return switch (element) {
 			case "Position" -> "vec3";
-			case "UV0", EntityVertex.MID_TEX_COORD -> "vec2";
+			case "UV0", "UV3", EntityVertex.MID_TEX_COORD -> "vec2";
 			case "UV1", "UV2" -> "ivec2";
 			case EntityVertex.IDENTIFIERS -> "uvec4";
 			case "LineWidth" -> "float";

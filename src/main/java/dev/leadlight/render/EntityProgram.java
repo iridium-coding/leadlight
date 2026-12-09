@@ -360,6 +360,14 @@ final class EntityProgram extends FamilyProgram {
 	}
 
 	/**
+	 * The enchantment glint texture and sampler the game configured for a combined inline-glint
+	 * draw ({@code GlintSampler}), handed on per draw alongside {@link #texture}.
+	 */
+	void glintTexture(GpuTextureView view, GpuSampler sampler) {
+		this.body.glint(view, sampler);
+	}
+
+	/**
 	 * Whether the pass to open is the plain one, with none of the pack's own targets named.
 	 *
 	 * @see GeometryProgram#plain
