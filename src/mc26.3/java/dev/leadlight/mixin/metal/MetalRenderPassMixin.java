@@ -141,9 +141,10 @@ public abstract class MetalRenderPassMixin implements MetalViewport.Pass {
 					target = "Lcom/metallum/render/MetalRenderPass;bindTextureAndSampler("
 							+ "Lio/github/kokodio/metaljvm/metal/MTLRenderCommandEncoder;"
 							+ "Lio/github/kokodio/metaljvm/metal/MTLTexture;"
-							+ "Lio/github/kokodio/metaljvm/metal/MTLSamplerState;JI)V"))
+							+ "Lio/github/kokodio/metaljvm/metal/MTLSamplerState;JIII)V"))
 	private void leadlight$bind(MTLRenderCommandEncoder encoder, MTLTexture texture,
-			MTLSamplerState sampler, long index, int stageMask) {
+			MTLSamplerState sampler, long textureIndex, int vertexSamplerIndex,
+			int fragmentSamplerIndex, int stageMask) {
 		SamplerSlots.Holder holder = this.leadlight$pipeline instanceof SamplerSlots.Holder held ? held : null;
 		byte[] slots = holder == null ? null : holder.leadlight$samplerSlots();
 		int binding = this.leadlight$binding;
@@ -166,15 +167,15 @@ public abstract class MetalRenderPassMixin implements MetalViewport.Pass {
 		}
 
 		if ((stageMask & STAGE_VERTEX) != 0) {
-			encoder.setVertexTexture(texture, index);
-			int slot = leadlight$slot(slots, binding, SamplerSlots.VERTEX, index);
+			encoder.setVertexTexture(texture, textureIndex);
+			int slot = leadlight$slot(slots, binding, SamplerSlots.VERTEX, vertexSamplerIndex);
 			if (slot >= 0 && slot < SAMPLER_SLOTS) {
 				encoder.setVertexSamplerState(sampler, slot);
 			}
 		}
 		if ((stageMask & STAGE_FRAGMENT) != 0) {
-			encoder.setFragmentTexture(texture, index);
-			int slot = leadlight$slot(slots, binding, SamplerSlots.FRAGMENT, index);
+			encoder.setFragmentTexture(texture, textureIndex);
+			int slot = leadlight$slot(slots, binding, SamplerSlots.FRAGMENT, fragmentSamplerIndex);
 			if (slot >= 0 && slot < SAMPLER_SLOTS) {
 				encoder.setFragmentSamplerState(sampler, slot);
 			}
@@ -182,16 +183,14 @@ public abstract class MetalRenderPassMixin implements MetalViewport.Pass {
 	}
 
 	/**
-	 * The sampler slot a stage reads a binding from: Metallum's own index for a pipeline compiled
-	 * without a table, and none for a binding the table does not list, which no stage samples.
+	 * The sampler slot a stage reads a binding from: Metallum's native per-stage compacted index
+	 * when no stage overflowed sixteen samplers, or Leadlight's overflow-remapped slot table
+	 * (returning -1 for baked {@code colortexN} or inactive bindings).
 	 */
 	@Unique
-	private static int leadlight$slot(byte @Nullable [] slots, int binding, int stage, long index) {
-		if (slots == null) {
-			return (int) index;
-		}
-
-		return binding * 2 + stage < slots.length ? slots[binding * 2 + stage] : -1;
+	private static int leadlight$slot(byte @Nullable [] slots, int binding, int stage,
+			int nativeSlot) {
+		return SamplerSlots.slot(slots, binding, stage, nativeSlot);
 	}
 
 	/**
