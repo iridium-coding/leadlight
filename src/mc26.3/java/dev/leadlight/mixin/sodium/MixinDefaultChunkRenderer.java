@@ -2,8 +2,10 @@ package dev.leadlight.mixin.sodium;
 
 import dev.leadlight.pack.program.TerrainPass;
 import dev.leadlight.render.GeometryHold;
+import dev.leadlight.render.LegacyTerrainFilter;
 import dev.leadlight.render.LevelPass;
 import dev.leadlight.render.TerrainDraw;
+import dev.leadlight.render.TerrainSampler;
 import dev.leadlight.render.timing.RingTimings;
 import dev.leadlight.sodium.SodiumApi;
 import dev.leadlight.sodium.SodiumPasses;
@@ -56,8 +58,8 @@ import org.jspecify.annotations.Nullable;
  * The depth view is passed through untouched. The terrain has to depth test against the sky the game
  * has already drawn, and the entities, the particles and the hand have to test against the terrain.
  * <p>
- * <strong>The 26.3 half</strong>, against Sodium 0.9.2 for that game, which follows the game in
- * handing the render pass to the renderer rather than letting it open one. Three things moved.
+ * <strong>The 26.3 half</strong>, against Sodium 0.9.2 and 0.9.3 for that game, which follows the
+ * game in handing the render pass to the renderer rather than letting it open one. Three things moved.
  * <ul>
  * <li>{@code render} takes the pass, the level's own one ({@link LevelPass}) on the camera's road
  * and, for the light's walk, the one {@link SodiumApi} opened on the shadow map, beside an order
@@ -115,6 +117,37 @@ public abstract class MixinDefaultChunkRenderer {
 	private boolean leadlight$shadowFaces(SodiumOptions.PerformanceSettings settings,
 			Operation<Boolean> original) {
 		return !TerrainDraw.drawingShadow() && original.call(settings);
+	}
+
+	/**
+	 * Settles which sampler a pack's terrain reads the block atlas through, at the head of
+	 * {@code render} before {@code super.begin} invokes {@code compileProgram}. Keeping this hook on
+	 * {@code DefaultChunkRenderer#render} rather than {@code ShaderChunkRenderer#begin} preserves
+	 * access to {@code terrainSampler} across both Sodium 0.9.2 and 0.9.3 (which dropped
+	 * {@code FogParameters} and {@code GpuSampler} from {@code begin}).
+	 * <p>
+	 * <strong>What the pack binds is ours and not the game's, and that is a correction rather than a
+	 * preference.</strong> The game filters the atlas LINEAR and Iris binds NEAREST for every terrain
+	 * draw, so a pack, which is written against Iris, expects NEAREST. What that filter decides on
+	 * cutout foliage is the silhouette rather than the colour, the fragment being discarded on the
+	 * atlas's alpha, and {@link TerrainSampler} carries the whole of it with the references on both
+	 * sides. {@link LegacyTerrainFilter} hands back whatever this road was given, for a comparison,
+	 * which is the game's LINEAR under the camera and NEAREST in the shadow map: what the switch
+	 * moves is the gbuffer half alone. The choice is made where the pack is known to be drawing, so
+	 * that a pass with no pack behind it neither asks nor announces anything.
+	 * <p>
+	 * Every pass comes through here, the shadow map's included: the light's draw hands a sampler of
+	 * its own down the same road, NEAREST rather than the game's
+	 * ({@code sodium/ShadowTerrain.java:323}), and the pack's shadow programs bind what is settled
+	 * here.
+	 */
+	@Inject(method = "render", at = @At("HEAD"), require = 1)
+	private void leadlight$sampler(ChunkRenderMatrices matrices,
+			ChunkRenderListIterable renderLists, TerrainRenderPass renderPass,
+			CameraTransform camera, FogParameters parameters, boolean indexedRenderingEnabled,
+			RenderPass pass, GpuSampler terrainSampler, GpuBufferSlice uniformData,
+			GpuBuffer sectionTimeInfo, @Nullable OitStage stage, CallbackInfo callback) {
+		TerrainDraw.sampler(terrainSampler);
 	}
 
 	/**
