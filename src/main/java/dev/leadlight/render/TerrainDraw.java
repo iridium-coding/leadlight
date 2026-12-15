@@ -928,6 +928,12 @@ public final class TerrainDraw {
 		}
 	}
 
+	/** Whether {@code bound} is one of the active pack's own terrain pipelines. */
+	public static boolean owns(RenderPipeline bound) {
+		TerrainDraw draw = PackChain.terrain();
+		return draw != null && bound != null && draw.owner(bound) != null;
+	}
+
 	/**
 	 * Which of the chunk programs owns the pipeline Sodium has bound, or null when none does.
 	 * <p>

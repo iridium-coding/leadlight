@@ -9,6 +9,7 @@ import dev.leadlight.render.TerrainSampler;
 import dev.leadlight.render.timing.RingTimings;
 import dev.leadlight.sodium.SodiumApi;
 import dev.leadlight.sodium.SodiumPasses;
+import dev.leadlight.sodium.SodiumRegionOffset;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -35,6 +36,8 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import org.jspecify.annotations.Nullable;
+
+import java.nio.ByteBuffer;
 
 /**
  * Draws the chunk renderer's terrain into a pass with the colour targets the pack's program writes,
@@ -87,6 +90,10 @@ public abstract class MixinDefaultChunkRenderer {
 	/** The pass opened for one terrain pass, or null where the renderer kept the one handed in. */
 	@Unique
 	private @Nullable RenderPass leadlight$opened;
+
+	/** The camera transform of the current {@code render} call, for Sodium 0.9.3+ region offsets. */
+	@Unique
+	private @Nullable CameraTransform leadlight$camera;
 
 	// require, because a silently unapplied probe prints the same zeros as an empty rotate, and
 	// the whole point of the clock is telling those two apart.
@@ -147,7 +154,33 @@ public abstract class MixinDefaultChunkRenderer {
 			CameraTransform camera, FogParameters parameters, boolean indexedRenderingEnabled,
 			RenderPass pass, GpuSampler terrainSampler, GpuBufferSlice uniformData,
 			GpuBuffer sectionTimeInfo, @Nullable OitStage stage, CallbackInfo callback) {
+		this.leadlight$camera = camera;
 		TerrainDraw.sampler(terrainSampler);
+	}
+
+	/**
+	 * Restores the fractional camera offset on Sodium 0.9.3+ when drawing with a pack's own terrain
+	 * pipeline. Sodium 0.9.3 moved {@code camera.fracXYZ} out of {@code u_RegionOffset} push
+	 * constants into {@code u_Globals.u_CameraOffset}, which Leadlight's chunk vertex prologue does
+	 * not read. Pipelines handed back to Sodium are left untouched so Sodium's own chunk shader does
+	 * not subtract {@code u_CameraOffset} twice.
+	 */
+	@WrapOperation(
+			method = "render",
+			require = 1,
+			at = @At(value = "INVOKE",
+					target = "Lcom/mojang/renderpearl/api/commands/RenderPass;pushConstants("
+							+ "Ljava/nio/ByteBuffer;)V"))
+	private void leadlight$regionOffset(RenderPass pass, ByteBuffer data,
+			Operation<Void> original) {
+		CameraTransform camera = this.leadlight$camera;
+		if (SodiumRegionOffset.splitCameraOffset() && camera != null
+				&& this instanceof SodiumRegionOffset.ActiveProgram active
+				&& TerrainDraw.owns(active.leadlight$activeProgram())) {
+			SodiumRegionOffset.subtractFractionalOffset(data, camera.fracX, camera.fracY,
+					camera.fracZ);
+		}
+		original.call(pass, data);
 	}
 
 	/**
@@ -187,6 +220,7 @@ public abstract class MixinDefaultChunkRenderer {
 	 */
 	@Inject(method = "render", at = @At("RETURN"), require = 1)
 	private void leadlight$close(CallbackInfo callback) {
+		this.leadlight$camera = null;
 		RenderPass opened = this.leadlight$opened;
 		this.leadlight$opened = null;
 		if (opened != null) {
