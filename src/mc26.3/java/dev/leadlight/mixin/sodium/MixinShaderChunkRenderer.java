@@ -7,6 +7,7 @@ import dev.leadlight.render.TerrainDraw;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import dev.leadlight.sodium.ChunkBackend;
+import dev.leadlight.sodium.SodiumRegionOffset;
 import net.caffeinemc.mods.sodium.client.render.chunk.ShaderChunkRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
 import net.minecraft.client.renderer.oit.OitStage;
@@ -62,10 +63,18 @@ import java.util.Map;
  * its own.
  */
 @Mixin(value = ShaderChunkRenderer.class, remap = false)
-public abstract class MixinShaderChunkRenderer {
+public abstract class MixinShaderChunkRenderer implements SodiumRegionOffset.ActiveProgram {
 
 	@Shadow
 	protected VertexFormat vertexFormat;
+
+	@Shadow
+	protected RenderPipeline activeProgram;
+
+	@Override
+	public @Nullable RenderPipeline leadlight$activeProgram() {
+		return this.activeProgram;
+	}
 
 	@Group(name = "leadlight$compileProgram", min = 1, max = 1)
 	@Inject(
